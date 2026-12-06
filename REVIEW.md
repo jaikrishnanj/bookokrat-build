@@ -1,4 +1,4 @@
-# Leaf 0.6 | Proofreading and presenting
+# Leaf 0.7 | Proofreading and presenting
 
 Install **both** downloads. Update Leaf in place, run the companion installer, and restart Neovim. Keep the same compiler and SyncTeX settings. Optional: `pkg install poppler` adds pdftotext for a second way of matching text after reflow.
 
@@ -52,7 +52,7 @@ Each anchored mark is moved by translation, not distorted to fit a new paragraph
 
 ## Reading and drawing shortcuts (0.6)
 
-- Ctrl-F finds PDF text on Android 15+. Ctrl-G / Ctrl-Shift-G cycle through matches. Leaf → Page navigation lists the search and history controls.
+- Ctrl-F or the magnifier opens Find PDF text on Android 15+. Tap Find (or press Enter) to list every match with its page and context. Select a result to jump there. All matches are highlighted; the selected match is orange. The search bar shows the match count, previous/next arrows, and × to close. Tap the count to reopen the full results list; Ctrl-G / Ctrl-Shift-G also cycle through matches.
 - Ctrl-H hides/shows annotations. Alt-Left / Alt-Right revisit locations after jumps. Ctrl-D adds a named bookmark; open or delete it from Leaf → Bookmarks. Reading position and zoom are remembered per document on this device.
 - Hold the pen still for about half a second at the end of a drawn line, closed ellipse or rectangle to snap it to a regular shape.
 - Leaf → Writing tools & settings → Pen presets stores three tool/colour/width combinations. Leaf → Scratch paper changes an open sheet to blank, ruled, dotted or squared.

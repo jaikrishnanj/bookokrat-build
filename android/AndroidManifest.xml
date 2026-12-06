@@ -1,4 +1,4 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="io.leaftex.viewer" android:versionCode="6" android:versionName="0.6">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="io.leaftex.viewer" android:versionCode="7" android:versionName="0.7">
  <uses-sdk android:minSdkVersion="28" android:targetSdkVersion="35"/>
  <uses-permission android:name="android.permission.INTERNET"/>
  <application android:enableOnBackInvokedCallback="false" android:allowBackup="false" android:usesCleartextTraffic="true" android:label="Leaf" android:icon="@drawable/leaf" android:theme="@android:style/Theme.Material.Light.NoActionBar">

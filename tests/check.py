@@ -209,7 +209,7 @@ with tempfile.TemporaryDirectory() as td:
         previous=Path('main.pdf').read_bytes()
         Path('main.pdf').write_bytes(previous[:300])
         assert state()['rev']==s['rev'] and state()['rev']==s['rev']
-        with open('chapter.tex','a') as f: f.write('\n\\newpage A third page.\n')
+        with open('chapter.tex','a') as f: f.write('\n\\newpage A third page. Double-tap this first result.\n\\par\\vspace{2cm}Double-tap this second result.\n')
         compile_tex()
         wait(lambda:state()['rev']!=s['rev'])
         assert state()['jump'] is None
@@ -256,13 +256,35 @@ with tempfile.TemporaryDirectory() as td:
             print('PASS: scratch deletion by row X, undo and redo preserve PDF marks',flush=True)
             adb('shell','input','keycombination','113','34')  # Ctrl-F
             adb('shell','input','text','Double-tap')
-            tap('Save')
-            def match_shown():
+            tap('Find')
+            def ui_has(text):
+                adb('shell','uiautomator','dump','/sdcard/leaf.xml')
+                return text.encode() in adb('shell','cat','/sdcard/leaf.xml')
+            wait(lambda:ui_has('3 results for'),20)
+            screenshot().save(base/'out'/'search-results.png')
+            tap('Match 2 · Page 3')
+            wait(lambda:ui_has('All search results, 2 of 3'),12)
+            def all_highlights():
                 im=screenshot()
                 im.save(base/'out'/'search.png')
-                # Search highlights are orange and much wider than a glyph.
-                return any(sum(1 for x in range(120,950,5) if (lambda c:c[0]>235 and 166<c[1]<235 and c[2]<200)(im.getpixel((x,y))))>20 for y in range(180,h-100,5))
-            wait(match_shown,20)
+                def orange(c):return c[0]>235 and 155<c[1]<220 and c[2]<180
+                def yellow(c):return c[0]>235 and 220<c[1]<250 and c[2]<200
+                def stripe(color):
+                    return any(sum(color(im.getpixel((x,y))) for x in range(120,950,5))>12 for y in range(250,h-100,5))
+                return stripe(orange) and stripe(yellow)
+            wait(all_highlights,20)
+            tap('Next result')
+            wait(lambda:ui_has('All search results, 3 of 3'))
+            tap('Next result')
+            wait(lambda:ui_has('All search results, 1 of 3'))
+            tap('Previous result')
+            wait(lambda:ui_has('All search results, 3 of 3'))
+            tap('All search results, 3 of 3')
+            wait(lambda:ui_has('3 results for'))
+            tap('Done')
+            tap('Close search')
+            wait(lambda:not ui_has('All search results'))
+            print('PASS: three matches across two pages, all highlighted, selectable and navigable',flush=True)
             adb('shell','input','keycombination','113','48')  # Ctrl-T
             def thumbnails_shown():
                 adb('shell','uiautomator','dump','/sdcard/leaf.xml')

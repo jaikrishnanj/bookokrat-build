@@ -77,47 +77,172 @@ final class Extras {
             else try{JSONObject j=new JSONObject(prefs.getString("preset"+i,""));ink.color=j.getInt("color");ink.size=(float)j.getDouble("width");desk.select(j.getString("tool"));}catch(Exception ex){a.toast("Preset empty");}
         }));
     }
-    // Scan one page per render-queue turn so normal scrolling can continue.
-    int searchGeneration,matchIndex=-1;
+    // Search state is tied to a particular PDF revision and never written to the document.
+    int searchGeneration,matchIndex=-1,searchErrors;
+    String query="";
     static final class Hit{
-        final int page;final List<RectF> rects;
-        Hit(int p,List<RectF> r){page=p;rects=new ArrayList<>();for(RectF b:r)rects.add(new RectF(b));}
+        final int page;final List<RectF> rects;final String preview;
+        Hit(int p,List<RectF> r,String preview){page=p;rects=new ArrayList<>();for(RectF b:r)rects.add(new RectF(b));this.preview=preview;}
     }
     final ArrayList<Hit> matches=new ArrayList<>();
-    void clearSearch(){searchGeneration++;matches.clear();matchIndex=-1;r.searchHighlight(-1,Collections.emptyList());}
-    String query="";
+    final Map<Integer,List<Hit>> hitsByPage=new HashMap<>();
+    final Paint findPaint=new Paint(Paint.ANTI_ALIAS_FLAG);
+    LinearLayout findBar;
+    TextView findQuery,findCount,findPrev,findNext;
+    AlertDialog resultDialog;
+    ProgressDialog findProgress;
+    void clearSearch(){
+        searchGeneration++;matches.clear();hitsByPage.clear();matchIndex=-1;searchErrors=0;
+        if(findProgress!=null){findProgress.dismiss();findProgress=null;}
+        if(resultDialog!=null){resultDialog.dismiss();resultDialog=null;}
+        if(findBar!=null)findBar.setVisibility(View.GONE);
+        r.invalidate();
+    }
+    boolean searchOpen(){return findBar!=null && findBar.getVisibility()==View.VISIBLE;}
+    void searchVisibility(){if(findBar!=null)findBar.setVisibility(!r.slides && !matches.isEmpty()?View.VISIBLE:View.GONE);}
+    TextView searchButton(String text,String label,Runnable click){
+        TextView button=a.label(text,16,0xff103f36);button.setGravity(Gravity.CENTER);
+        button.setContentDescription(label);button.setOnClickListener(v->click.run());
+        return button;
+    }
+    void showSearchBar(){
+        if(findBar==null){
+            findBar=new LinearLayout(a);findBar.setGravity(Gravity.CENTER_VERTICAL);findBar.setBackgroundColor(0xffe5f1eb);
+            findQuery=searchButton("","Edit search",this::search);findQuery.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            findQuery.setGravity(Gravity.CENTER_VERTICAL);
+            findBar.addView(findQuery,new LinearLayout.LayoutParams(0,-1,1));
+            findCount=searchButton("","All search results",this::results);
+            findBar.addView(findCount,-2,-1);
+            findPrev=searchButton("‹","Previous result",()->nextMatch(-1));
+            findNext=searchButton("›","Next result",()->nextMatch(1));
+            findBar.addView(findPrev,a.dp(42),-1);findBar.addView(findNext,a.dp(42),-1);
+            findBar.addView(searchButton("×","Close search",this::clearSearch),a.dp(42),-1);
+            a.root.addView(findBar,1,new LinearLayout.LayoutParams(-1,a.dp(44)));
+        }
+        findQuery.setText(query);findBar.setVisibility(r.slides?View.GONE:View.VISIBLE);
+        updateSearchBar();
+    }
+    void updateSearchBar(){
+        if(findCount==null)return;
+        findCount.setText((Math.max(0,matchIndex+1))+" / "+matches.size()+" ▾");
+        findCount.setContentDescription("All search results, "+Math.max(0,matchIndex+1)+" of "+matches.size());
+        findPrev.setEnabled(!matches.isEmpty());findNext.setEnabled(!matches.isEmpty());
+    }
     void search(){
+        if(r.doc==null)return;
         if(Build.VERSION.SDK_INT<35){a.toast("PDF text search requires Android 15 or newer");return;}
-        a.input("Find PDF text",query,v->{
-            if(v.trim().isEmpty()){clearSearch();return;}
-            clearSearch();query=v.trim();Reader.Doc d=r.doc;int gen=searchGeneration;
-            ProgressDialog progress=new ProgressDialog(a);progress.setTitle("Finding text");progress.setProgressStyle(ProgressDialog.STYLE_HORIZONTAL);progress.setMax(d.n);
-            progress.setButton(DialogInterface.BUTTON_NEGATIVE,"Cancel",(x,i)->clearSearch());progress.setOnCancelListener(x->clearSearch());
-            progress.show();
-            scan(d,query,0,gen,progress);
+        EditText field=new EditText(a);field.setSingleLine(true);field.setText(query);field.setSelectAllOnFocus(true);
+        field.setHint("Word or phrase");field.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH);
+        AlertDialog dialog=new AlertDialog.Builder(a).setTitle("Find PDF text").setView(field)
+            .setPositiveButton("Find",(d,i)->beginSearch(field.getText().toString())).setNegativeButton("Cancel",null).create();
+        field.setOnEditorActionListener((v,id,event)->{
+            if(id==android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH || (event!=null && event.getKeyCode()==KeyEvent.KEYCODE_ENTER && event.getAction()==KeyEvent.ACTION_DOWN)){
+                dialog.dismiss();beginSearch(field.getText().toString());return true;
+            }return false;
         });
+        dialog.show();field.requestFocus();dialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE);
+    }
+    void beginSearch(String value){
+        clearSearch();query=value.trim();if(query.isEmpty() || r.doc==null)return;
+        Reader.Doc d=r.doc;int gen=searchGeneration;
+        ProgressDialog progress=new ProgressDialog(a);findProgress=progress;progress.setTitle("Finding text");
+        progress.setProgressStyle(ProgressDialog.STYLE_HORIZONTAL);progress.setMax(d.n);
+        progress.setButton(DialogInterface.BUTTON_NEGATIVE,"Cancel",(x,i)->clearSearch());progress.setOnCancelListener(x->clearSearch());
+        progress.show();scan(d,query,0,gen,progress);
+    }
+    static String snippet(String pageText,int start,String q){
+        if(start<0 || start+q.length()>pageText.length() || !pageText.regionMatches(true,start,q,0,q.length()))return q;
+        int lo=Math.max(0,start-45),hi=Math.min(pageText.length(),start+q.length()+65);
+        return (lo>0?"… ":"")+pageText.substring(lo,hi).replaceAll("\\s+"," ").trim()+(hi<pageText.length()?" …":"");
     }
     void scan(Reader.Doc d,String q,int page,int gen,ProgressDialog progress){
         if(gen!=searchGeneration || d!=r.doc || a.isDestroyed()){progress.dismiss();return;}
-        if(page==d.n || matches.size()>=5000){progress.dismiss();if(matches.isEmpty())a.toast("No matches");else{
-            int current=r.currentPage()-1;matchIndex=-1;
-            for(int i=0;i<matches.size();i++){if(matches.get(i).page>=current){matchIndex=i-1;break;}}
-            nextMatch(1);
-        }return;}
+        if(page==d.n){
+            progress.dismiss();findProgress=null;showSearchBar();
+            if(matches.isEmpty()){a.toast(searchErrors==0?"No matches":"Search incomplete · no matches found");return;}
+            int current=r.currentPage()-1;int first=0;
+            for(int i=0;i<matches.size();i++){if(matches.get(i).page>=current){first=i;break;}}
+            final int index=first;
+            // Allow the new toolbar to finish laying out before centering the match.
+            r.post(()->{if(gen==searchGeneration && d==r.doc){selectMatch(index);results();}});
+            return;
+        }
         a.render.execute(()->{
-            ArrayList<Hit> found=new ArrayList<>();
+            ArrayList<Hit> found=new ArrayList<>();boolean failed=false;
             if(!d.retired)try(PdfRenderer.Page p=d.pdf.openPage(page)){
                 List<android.graphics.pdf.models.PageMatchBounds> list=p.searchText(q);
-                for(android.graphics.pdf.models.PageMatchBounds hit:list)if(!hit.getBounds().isEmpty())found.add(new Hit(page,hit.getBounds()));
-            }catch(Exception ignored){}
-            a.ui.post(()->{if(gen!=searchGeneration){progress.dismiss();return;}matches.addAll(found);progress.setProgress(page+1);scan(d,q,page+1,gen,progress);});
+                if(!list.isEmpty()){
+                    StringBuilder body=new StringBuilder();
+                    try{for(android.graphics.pdf.content.PdfPageTextContent t:p.getTextContents())body.append(t.getText());}catch(Exception ignored){}
+                    String text=body.toString();
+                    for(android.graphics.pdf.models.PageMatchBounds hit:list)
+                        if(!hit.getBounds().isEmpty())found.add(new Hit(page,hit.getBounds(),snippet(text,hit.getTextStartIndex(),q)));
+                }
+            }catch(Exception error){failed=true;}
+            final boolean error=failed;
+            a.ui.post(()->{
+                if(gen!=searchGeneration || d!=r.doc){progress.dismiss();return;}
+                if(error)searchErrors++;
+                if(!found.isEmpty()){matches.addAll(found);hitsByPage.put(page,found);}
+                progress.setProgress(page+1);scan(d,q,page+1,gen,progress);
+            });
         });
+    }
+    void results(){
+        if(matches.isEmpty()){a.toast(searchErrors==0?"No matches":"Search incomplete");return;}
+        final int gen=searchGeneration;
+        ListView list=new ListView(a);
+        list.setAdapter(new BaseAdapter(){
+            public int getCount(){return matches.size();}
+            public Object getItem(int i){return matches.get(i);}
+            public long getItemId(int i){return i;}
+            public View getView(int i,View old,ViewGroup parent){
+                LinearLayout row;
+                if(old==null){
+                    row=new LinearLayout(a);row.setOrientation(LinearLayout.VERTICAL);row.setPadding(a.dp(18),a.dp(10),a.dp(18),a.dp(10));
+                    TextView heading=a.label("",14,0xff1c604a);heading.setPadding(0,0,0,a.dp(4));row.addView(heading,-1,-2);
+                    TextView preview=a.label("",15,0xff253d35);preview.setPadding(0,0,0,0);preview.setSingleLine(false);preview.setMaxLines(2);preview.setEllipsize(android.text.TextUtils.TruncateAt.END);row.addView(preview,-1,-2);
+                }else row=(LinearLayout)old;
+                Hit h=matches.get(i);
+                ((TextView)row.getChildAt(0)).setText("Match "+(i+1)+" · Page "+(h.page+1));
+                ((TextView)row.getChildAt(1)).setText(h.preview);
+                row.setBackgroundColor(i==matchIndex?0xffe0f1e7:Color.TRANSPARENT);return row;
+            }
+        });
+        AlertDialog dialog=new AlertDialog.Builder(a).setTitle(searchErrors>0?matches.size()+" results · "+searchErrors+" pages unavailable":matches.size()+" results for “"+query+"”")
+            .setView(list).setNegativeButton("Done",null).setNeutralButton("New search",(d,i)->search()).create();
+        resultDialog=dialog;list.setOnItemClickListener((parent,view,i,id)->{
+            dialog.dismiss();if(gen==searchGeneration)selectMatch(i);
+        });
+        dialog.setOnDismissListener(d->{if(resultDialog==dialog)resultDialog=null;});
+        dialog.show();list.setSelection(Math.max(0,matchIndex));
+    }
+    void selectMatch(int i){
+        if(i<0 || i>=matches.size() || r.doc==null)return;
+        matchIndex=i;Hit hit=matches.get(i);
+        RectF box=new RectF(hit.rects.get(0));for(RectF rect:hit.rects)box.union(rect);
+        r.navigate(hit.page+1,box.centerY());
+        if(!r.slides && r.zoom>1){
+            r.dx=(box.centerX()-r.doc.ink[hit.page].centerX())*r.scales[hit.page];r.clamp();
+        }
+        r.invalidate();updateSearchBar();
     }
     void nextMatch(int delta){
         if(matches.isEmpty()){search();return;}
-        matchIndex=Math.floorMod(matchIndex+delta,matches.size());
-        Hit h=matches.get(matchIndex);r.navigate(h.page+1,h.rects.get(0).centerY());r.searchHighlight(h.page,h.rects);
-        a.toast("Match "+(matchIndex+1)+" / "+matches.size());
+        selectMatch(Math.floorMod(matchIndex+delta,matches.size()));
+    }
+    void paintSearch(Canvas c,int page){
+        List<Hit> hits=hitsByPage.get(page);if(hits==null || r.slides)return;
+        Hit active=matchIndex>=0 && matchIndex<matches.size()?matches.get(matchIndex):null;
+        for(Hit hit:hits){
+            findPaint.setColor(hit==active?0x90ff9c2e:0x70ffdf29);
+            for(RectF rect:hit.rects)c.drawRect(rect,findPaint);
+            if(hit==active){
+                findPaint.setStyle(Paint.Style.STROKE);findPaint.setStrokeWidth(.7f);findPaint.setColor(0xffd27922);
+                for(RectF rect:hit.rects)c.drawRect(rect,findPaint);
+                findPaint.setStyle(Paint.Style.FILL);
+            }
+        }
     }
     void thumbnails(){
         Reader.Doc doc=r.doc;if(doc==null)return;

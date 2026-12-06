@@ -115,14 +115,14 @@ public class Main extends Activity {
         if(!code.matches("[0-9]{4,5}-[0-9a-f]{32}") || Integer.parseInt(code.split("-")[0])>65535){
             toast("Invalid pairing code"); return;
         }
-        paper.savePosition();store.flush();store.remote="";pair=code; rev=seen=""; paper.clear(); title.setText("Connecting…");count.setText("");message("");
+        paper.savePosition();store.flush();store.remote="";pair=code; rev=seen=""; desk.extras.clearSearch();paper.clear(); title.setText("Connecting…");count.setText("");message("");
         poll();
     }
     void toast(String s){ Toast.makeText(this,s,Toast.LENGTH_SHORT).show(); }
     void message(String s){status.setText(s);status.setVisibility(s.isEmpty() || paper.slides?View.GONE:View.VISIBLE);}
     protected void onStart(){super.onStart();active=true;store.flush();poll();}
     protected void onStop(){paper.savePosition();store.flush();active=false; ui.removeCallbacks(tick);super.onStop();}
-    protected void onDestroy(){desk.extras.closeProjection();active=false;ui.removeCallbacks(store.push);net.shutdown();paper.clear();render.shutdown();store.disk.shutdown();super.onDestroy();}
+    protected void onDestroy(){desk.extras.clearSearch();desk.extras.closeProjection();active=false;ui.removeCallbacks(store.push);net.shutdown();paper.clear();render.shutdown();store.disk.shutdown();super.onDestroy();}
     final Runnable tick=this::poll;
 
     // Only contact a literal loopback address, without proxies, cookies or redirects.

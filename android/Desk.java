@@ -114,6 +114,7 @@ final class Desk {
             add.accept("Theorems, sections & labels",this::outline);
             if(!r.slides){
                 add.accept("Find PDF text",extras::search);
+                if(!extras.matches.isEmpty())add.accept("Search results",extras::results);
                 add.accept("Bookmarks",extras::bookmarks);
                 add.accept("Page navigation",this::navigationMenu);
             }else{
@@ -172,7 +173,7 @@ final class Desk {
         choose("Saved on this tablet",names.toArray(new String[0]),i->a.store.offline(keys.get(i)));
     }
     void present(){
-        if(r.doc==null)return;int page=r.currentPage();r.savePosition();extras.closeProjection();closeSplit();blank(0);ink.board="";r.slides=!r.slides;
+        if(r.doc==null)return;int page=r.currentPage();r.savePosition();extras.closeProjection();closeSplit();blank(0);ink.board="";r.slides=!r.slides;extras.searchVisibility();
         r.fling.forceFinished(true);
         a.bar.setVisibility(r.slides?View.GONE:View.VISIBLE);a.status.setVisibility(View.GONE);
         a.getWindow().getDecorView().setSystemUiVisibility(r.slides?5894:0);
@@ -210,6 +211,7 @@ final class Desk {
         if(!ink.board.isEmpty()){ink.board="";r.invalidate();return true;}
         if(extras.presenter!=null){extras.closeProjection();return true;}
         if(r.slides){present();return true;}
+        if(extras.searchOpen()){extras.clearSearch();return true;}
         if(second!=null){closeSplit();return true;}
         return false;
     }

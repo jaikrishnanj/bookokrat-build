@@ -114,16 +114,7 @@ final class Reader extends View {
             removeCallbacks(saveReading);postDelayed(saveReading,550);
         }
     }
-    int searchPage=-1;
-    List<RectF> searchRects=Collections.emptyList();
-    void searchHighlight(int i,List<RectF> rects){
-        searchPage=i;searchRects=rects;invalidate();
-    }
-    void searchPaint(Canvas c,int i){
-        if(searchPage!=i)return;
-        Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);p.setColor(0x70ff9c2e);
-        for(RectF b:searchRects)c.drawRect(b,p);
-    }
+    void searchPaint(Canvas c,int i){if(!secondary && app.desk!=null)app.desk.extras.paintSearch(c,i);}
     String board(){return secondary?"":ink.board;}
     boolean canvasMode(){return slides || !board().isEmpty();}
     int pageAt(float y){return canvasMode()?slide:index(dy+y);}
@@ -216,7 +207,7 @@ final class Reader extends View {
         touch.setOnDoubleTapListener(null);
     }
     void clear(){
-        removeCallbacks(saveReading);searchPage=-1;searchRects=Collections.emptyList();
+        removeCallbacks(saveReading);
         previousTap=0;
         Doc old=doc;doc=null;
         if(old!=null){old.retired=true;app.render.execute(old::close);}
@@ -325,7 +316,7 @@ final class Reader extends View {
         if(doc==null)return;
         if(getWidth()==0){post(()->jump(j));return;}
         int i=j.optInt("page")-1;if(i<0 || i>=doc.n)return;
-        rememberLocation();searchPage=-1;app.desk.blank(0);ink.board="";slide=i;blank=0;fling.forceFinished(true);mark=i;
+        rememberLocation();app.desk.blank(0);ink.board="";slide=i;blank=0;fling.forceFinished(true);mark=i;
         float x=(float)j.optDouble("x"),y=(float)j.optDouble("y");
         box=new RectF(x,y,x+(float)j.optDouble("w"),y+(float)j.optDouble("h"));
         dy=pageY(i)+box.centerY()*scales[i]-getHeight()*.38f;
