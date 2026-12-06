@@ -1,7 +1,7 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="io.leaftex.viewer" android:versionCode="7" android:versionName="0.7">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="io.leaftex.viewer" android:versionCode="8" android:versionName="0.8">
  <uses-sdk android:minSdkVersion="28" android:targetSdkVersion="35"/>
  <uses-permission android:name="android.permission.INTERNET"/>
- <application android:enableOnBackInvokedCallback="false" android:allowBackup="false" android:usesCleartextTraffic="true" android:label="Leaf" android:icon="@drawable/leaf" android:theme="@android:style/Theme.Material.Light.NoActionBar">
+ <application android:enableOnBackInvokedCallback="false" android:allowBackup="false" android:usesCleartextTraffic="true" android:label="Leaf" android:icon="@drawable/leaf" android:theme="@style/LeafTheme">
   <activity android:name=".Main" android:exported="true" android:launchMode="singleTask" android:configChanges="orientation|screenSize|smallestScreenSize|keyboardHidden|keyboard|uiMode|screenLayout" android:resizeableActivity="true">
    <intent-filter>
     <action android:name="android.intent.action.MAIN"/>

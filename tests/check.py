@@ -238,6 +238,7 @@ with tempfile.TemporaryDirectory() as td:
             print('PASS: offline ink merged on reconnection',flush=True)
             baseline=set(book()['items'])
             tap('Leaf')
+            screenshot().save(base/'out'/'menu.png')
             tap('Insert scratch page here')
             wait(lambda:len(book()['items'])==len(baseline)+1)
             adb('shell','input','stylus','swipe','340','900','610','980','320')

@@ -25,14 +25,14 @@ final class Desk {
     final int[] colors={0xff17201f,0xff1756bb,0xffb92e26,0xff127453,0xff753da9,0xffd46216,0xffffcf21,0xffffffff};
     Desk(Main app){
         a=app;r=a.paper;ink=r.ink;
-        handle=a.label("✎",24,Color.WHITE);handle.setGravity(Gravity.CENTER);handle.setBackgroundColor(0xcc124b40);
+        handle=a.label("✎",24,Color.WHITE);handle.setGravity(Gravity.CENTER);handle.setBackground(SurfaceStyle.round(a,0xe6006b54,18));
         handle.setContentDescription("Ink tools");handle.setOnClickListener(v->toggle());handle.setOnLongClickListener(v->{menu();return true;});
         FrameLayout.LayoutParams tab=new FrameLayout.LayoutParams(a.dp(48),a.dp(46),Gravity.RIGHT|Gravity.BOTTOM);
         tab.gravity=Gravity.RIGHT|Gravity.TOP;tab.setMargins(0,a.dp(6),a.dp(6),0);
         a.stage.addView(handle,tab);handle.setVisibility(View.GONE);
-        tools=new LinearLayout(a);scroll=new HorizontalScrollView(a);scroll.addView(tools);
-        scroll.setHorizontalScrollBarEnabled(false);
-        a.bar.addView(scroll,2,new LinearLayout.LayoutParams(0,-1,1));
+        tools=new LinearLayout(a);tools.setGravity(Gravity.CENTER_VERTICAL);scroll=new HorizontalScrollView(a);scroll.addView(tools);
+        scroll.setHorizontalScrollBarEnabled(false);scroll.setBackground(SurfaceStyle.round(a,0xffe1ece5,26));
+        LinearLayout.LayoutParams strip=new LinearLayout.LayoutParams(0,a.dp(48),1);strip.setMargins(a.dp(5),0,a.dp(5),0);a.bar.addView(scroll,2,strip);
         a.bar.addOnLayoutChangeListener((v,l,t,right,b,ol,ot,or,ob)->{
             int visibility=right-l<a.dp(580)?View.GONE:View.VISIBLE;
             if(a.title.getVisibility()!=visibility)a.title.setVisibility(visibility);
@@ -49,8 +49,8 @@ final class Desk {
         int id=a.getResources().getIdentifier("ink_"+name,"drawable",a.getPackageName());
         v.setImageResource(id);v.setContentDescription(label);v.setTooltipText(label);
         v.setPadding(0,0,0,0);
-        GradientDrawable bg=new GradientDrawable();bg.setCornerRadius(a.dp(11));
-        bg.setColor(selected?0xffb9efd6:Color.TRANSPARENT);
+        GradientDrawable bg=new GradientDrawable();bg.setCornerRadius(a.dp(selected?15:22));
+        bg.setColor(selected?0xffa1f2ce:Color.TRANSPARENT);v.setColorFilter(0xff354f47);
         if(selected)v.setColorFilter(0xff103f36);
         if(name.equals("colour")){
             v.setColorFilter(ink.color);bg.setColor(0xff738e87);
@@ -97,7 +97,7 @@ final class Desk {
         d.show();
     }
     void choose(String title,String[] names,IntConsumer f){
-        new AlertDialog.Builder(a).setTitle(title).setItems(names,(d,i)->f.accept(i)).setNegativeButton("Close",null).show();
+        SurfaceStyle.show(a,title,names,f);
     }
     void menu(){
         ArrayList<String> labels=new ArrayList<>();ArrayList<Runnable> actions=new ArrayList<>();

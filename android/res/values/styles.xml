@@ -1,0 +1,19 @@
+<resources>
+<style name="LeafTheme" parent="@android:style/Theme.Material.Light.NoActionBar">
+<item name="android:colorAccent">#006B54</item>
+<item name="android:windowLightStatusBar">true</item>
+<item name="android:windowLightNavigationBar">true</item>
+<item name="android:statusBarColor">#EFF5F0</item>
+<item name="android:navigationBarColor">#EFF5F0</item>
+<item name="android:alertDialogTheme">@style/LeafDialog</item>
+<item name="android:fontFamily">sans-serif</item>
+</style>
+<style name="LeafDialog" parent="@android:style/Theme.Material.Light.Dialog.Alert">
+<item name="android:colorAccent">#006B54</item>
+<item name="android:windowBackground">@drawable/panel</item>
+<item name="android:buttonBarPositiveButtonStyle">@style/LeafButton</item>
+<item name="android:buttonBarNegativeButtonStyle">@style/LeafButton</item>
+</style>
+<style name="LeafButton" parent="@android:style/Widget.Material.Light.Button.Borderless">
+<item name="android:textAllCaps">false</item><item name="android:textColor">#006B54</item>
+</style></resources>

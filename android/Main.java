@@ -52,14 +52,16 @@ public class Main extends Activity {
     public void onCreate(Bundle b){
         super.onCreate(b);
         root=new LinearLayout(this); root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackgroundColor(0xff103f36);
+        root.setBackgroundColor(0xffeff5f0);
         root.setOnApplyWindowInsetsListener((v,i)->{
             v.setPadding(i.getSystemWindowInsetLeft(),i.getSystemWindowInsetTop(),i.getSystemWindowInsetRight(),i.getSystemWindowInsetBottom());return i;
         });
         bar=new LinearLayout(this);
-        TextView logo=label("Leaf",19,0xffbeebc9);logo.setTypeface(Typeface.SERIF,Typeface.BOLD);
+        TextView logo=label("Leaf",17,Color.WHITE);logo.setTypeface(Typeface.create("sans-serif-medium",0));
+        logo.setBackground(SurfaceStyle.round(this,0xff006b54,24));logo.setGravity(Gravity.CENTER);
+        logo.setCompoundDrawablesWithIntrinsicBounds(SurfaceStyle.symbol(this,"leafmark",Color.WHITE),null,null,null);logo.setCompoundDrawablePadding(dp(4));
         logo.setOnClickListener(v->desk.menu());
-        title=label("Tap Leaf to pair",14,Color.WHITE);
+        title=label("Tap Leaf to pair",14,0xff37534a);
         title.addTextChangedListener(new android.text.TextWatcher(){
             public void beforeTextChanged(CharSequence s,int start,int count,int after){}
             public void onTextChanged(CharSequence s,int start,int before,int count){
@@ -68,9 +70,9 @@ public class Main extends Activity {
             public void afterTextChanged(android.text.Editable s){}
         });
         title.setEllipsize(android.text.TextUtils.TruncateAt.MIDDLE);
-        count=label("",14,0xffd5e5dd);
-        bar.addView(logo,-2,-1);title.setMaxWidth(dp(132));bar.addView(title,-2,-1);bar.addView(count,-2,-1);
-        root.addView(bar,-1,dp(48));
+        count=label("",14,0xff163c34);
+        bar.setGravity(Gravity.CENTER_VERTICAL);bar.setPadding(dp(6),0,dp(6),0);bar.addView(logo,-2,dp(42));title.setMaxWidth(dp(132));bar.addView(title,-2,-1);bar.addView(count,-2,-1);
+        count.setBackground(SurfaceStyle.round(this,0xffdce9e2,18));count.getLayoutParams().height=dp(36);root.addView(bar,-1,dp(56));
         status=label("Run :LeafStart in Neovim",14,0xff174d42);
         status.setBackgroundColor(0xffdbefde); root.addView(status,-1,dp(38));
         store=new Store(this);paper=new Reader(this);stage=new FrameLayout(this);
