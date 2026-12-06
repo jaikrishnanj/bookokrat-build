@@ -37,9 +37,21 @@ jobs:
           export PATH="$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH"
           image="system-images;android-35;google_apis;x86_64"
           sdkmanager "emulator" "$image" >/dev/null
-          echo no | avdmanager create avd -n leaf -k "$image" --force
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/avds"
+          mkdir -p "$ANDROID_AVD_HOME"
+          avdmanager create avd -n leaf -k "$image" --device pixel_4 -p "$ANDROID_AVD_HOME/leaf.avd" --force <<<no
+          test -f "$ANDROID_AVD_HOME/leaf.avd/config.ini"
+          printf 'avd.ini.encoding=UTF-8\npath=%s/leaf.avd\ntarget=android-35\n' "$ANDROID_AVD_HOME" > "$ANDROID_AVD_HOME/leaf.ini"
+          emulator -list-avds
           emulator -avd leaf -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader -memory 3072 >out/emulator.log 2>&1 &
-          timeout 240 adb wait-for-device
+          pid=$!
+          adb start-server
+          for i in {1..60}; do
+            kill -0 "$pid" || exit 1
+            if adb devices | grep -q emulator; then break; fi
+            sleep 1
+          done
+          timeout 60 adb wait-for-device
           for i in {1..90}; do
             if adb shell getprop sys.boot_completed | grep -q 1; then break; fi
             sleep 2
