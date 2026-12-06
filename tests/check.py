@@ -35,7 +35,7 @@ def screenshot():
     import io
     from PIL import Image
     return Image.open(io.BytesIO(adb('exec-out','screencap','-p'))).convert('RGB')
-def highlight(cropped=True):
+def highlight():
     im=screenshot()
     im.save(base/'out'/'viewer.png')
     w,h=im.size
@@ -45,7 +45,14 @@ def highlight(cropped=True):
         amber=lambda r,g,b:r>235 and 185<g<245 and 110<b<200
         span=sum(amber(*im.getpixel((x,y))) for x in range(w))
         # Text block should fill most of the screen, rather than ~65% on full page.
-        if (span>0.80*w if cropped else 0.45*w<span<0.75*w): return str(w//2),str(y)
+        if span>0.80*w: return str(w//2),str(y)
+def ink_span():
+    im=screenshot()
+    w,h=im.size
+    dark=im.convert('L').point(lambda v:255 if v<105 else 0)
+    # Exclude the header, navigation bar and page numbers on isolated rows.
+    return max((row.getbbox()[2]-row.getbbox()[0] for y in range(int(.13*h),int(.95*h))
+                if (row:=dark.crop((0,y,w,y+1))).getbbox()),default=0)
 with tempfile.TemporaryDirectory() as td:
     root=Path(td)/'paper with spaces'
     root.mkdir()
@@ -111,9 +118,10 @@ with tempfile.TemporaryDirectory() as td:
                            if 'mResumedActivity' in line or 'topResumedActivity' in line)
             wait(viewer_focused,15)
             print('PASS: forward search foregrounded viewer again',flush=True)
-            # Long-press the count to restore the complete page.
-            time.sleep(.5)
+            # Measure text width directly; this is independent of the transient highlight.
+            time.sleep(1)
             w,h=screenshot().size
+            cropped=wait(lambda: (v if (v:=ink_span())>w*.4 else 0),10)
             adb('shell','uiautomator','dump','/sdcard/leaf.xml')
             import re
             xml=adb('shell','cat','/sdcard/leaf.xml').decode()
@@ -123,11 +131,13 @@ with tempfile.TemporaryDirectory() as td:
             cx,cy=str((l+r)//2),str((t+b)//2)
             adb('shell','input','swipe',cx,cy,cx,cy,'800')
             command('LeafView')
-            wait(lambda:highlight(False),10)
-            print('PASS: full page zoom restores margins',flush=True)
+            full=wait(lambda:(v if w*.15<(v:=ink_span())<cropped*.83 else 0),12)
+            screenshot().save(base/'out'/'full.png')
+            print('PASS: full page zoom restores margins',cropped,full,flush=True)
             adb('shell','input','tap',cx,cy)
             command('LeafView')
-            wait(highlight,10)
+            wait(lambda:ink_span()>full*1.2,12)
+            screenshot().save(base/'out'/'cropped.png')
             print('PASS: tap page counter restores cropped fit',flush=True)
         previous=Path('main.pdf').read_bytes()
         Path('main.pdf').write_bytes(previous[:300])
