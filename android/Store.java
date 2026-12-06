@@ -77,22 +77,22 @@ final class Store {
     }
     void offline(String k){
         if(k==null || k.isEmpty())return;
-        a.pair="";remote="";a.rev="";a.seen="";a.ui.removeCallbacks(a.tick);
+        a.paper.savePosition();a.pair="";remote="";a.rev="";a.seen="";a.ui.removeCallbacks(a.tick);
         disk.execute(()->{
             try{
                 JSONObject local=read(path(k,".json"));JSONObject data=local.getJSONObject("book");
                 Reader.Doc d=new Reader.Doc(path(k,".pdf"));
                 a.ui.post(()->{
                     if(!a.pair.isEmpty() || a.isDestroyed()){d.close();return;}
-                    a.paper.clear();a.paper.install(d);a.desk.installed();
-                    install(k,local.optString("name"),data,local);remote="";
+                    a.paper.clear();a.paper.install(d);
+                    install(k,local.optString("name"),data,local);remote="";a.desk.installed();a.paper.restoredProject(k,true);
                     a.title.setText(fileName+" · offline");a.message("");
                 });
             }catch(Exception e){a.ui.post(()->a.toast("Could not open saved copy"));}
         });
     }
     void standalone(android.net.Uri uri){
-        a.pair="";remote="";a.rev="";a.seen="";a.ui.removeCallbacks(a.tick);
+        a.paper.savePosition();a.pair="";remote="";a.rev="";a.seen="";a.ui.removeCallbacks(a.tick);
         disk.execute(()->{
             try{
                 java.security.MessageDigest md=java.security.MessageDigest.getInstance("SHA-256");

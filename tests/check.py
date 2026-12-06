@@ -243,14 +243,33 @@ with tempfile.TemporaryDirectory() as td:
             adb('shell','input','stylus','swipe','340','900','610','980','320')
             wait(lambda:len(book()['items'])==len(baseline)+2)
             tap('Leaf')
-            tap('Delete scratch page')
+            tap('Scratch pages')
+            board=next(v for k,v in book()['items'].items() if k not in baseline and v['kind']=='Board')
+            tap('Delete '+str(board['page'])+' · '+board['text'])
             tap('Delete')
+            tap('Close')
             wait(lambda:set(book()['items'])==baseline)
             adb('shell','input','keycombination','113','54')
             wait(lambda:len(book()['items'])==len(baseline)+2)
             adb('shell','input','keycombination','113','59','54')
             wait(lambda:set(book()['items'])==baseline)
-            print('PASS: scratch deletion, undo and redo preserve PDF marks',flush=True)
+            print('PASS: scratch deletion by row X, undo and redo preserve PDF marks',flush=True)
+            adb('shell','input','keycombination','113','34')  # Ctrl-F
+            adb('shell','input','text','Double-tap')
+            tap('Save')
+            def match_shown():
+                im=screenshot()
+                im.save(base/'out'/'search.png')
+                # Search highlights are orange and much wider than a glyph.
+                return any(sum(1 for x in range(120,950,5) if (lambda c:c[0]>235 and 166<c[1]<235 and c[2]<200)(im.getpixel((x,y))))>20 for y in range(180,h-100,5))
+            wait(match_shown,20)
+            adb('shell','input','keycombination','113','48')  # Ctrl-T
+            def thumbnails_shown():
+                adb('shell','uiautomator','dump','/sdcard/leaf.xml')
+                return b'Page thumbnails' in adb('shell','cat','/sdcard/leaf.xml')
+            wait(thumbnails_shown,12)
+            tap('Close')
+            print('PASS: native PDF search and page thumbnails',flush=True)
         print('PASS: partial write ignored, new revision loaded, stale tap rejected',flush=True)
     finally:
         p.terminate()

@@ -115,14 +115,14 @@ public class Main extends Activity {
         if(!code.matches("[0-9]{4,5}-[0-9a-f]{32}") || Integer.parseInt(code.split("-")[0])>65535){
             toast("Invalid pairing code"); return;
         }
-        store.flush();store.remote="";pair=code; rev=seen=""; paper.clear(); title.setText("Connecting…");count.setText("");message("");
+        paper.savePosition();store.flush();store.remote="";pair=code; rev=seen=""; paper.clear(); title.setText("Connecting…");count.setText("");message("");
         poll();
     }
     void toast(String s){ Toast.makeText(this,s,Toast.LENGTH_SHORT).show(); }
     void message(String s){status.setText(s);status.setVisibility(s.isEmpty() || paper.slides?View.GONE:View.VISIBLE);}
     protected void onStart(){super.onStart();active=true;store.flush();poll();}
-    protected void onStop(){store.flush();active=false; ui.removeCallbacks(tick);super.onStop();}
-    protected void onDestroy(){active=false;ui.removeCallbacks(store.push);net.shutdown();paper.clear();render.shutdown();store.disk.shutdown();super.onDestroy();}
+    protected void onStop(){paper.savePosition();store.flush();active=false; ui.removeCallbacks(tick);super.onStop();}
+    protected void onDestroy(){desk.extras.closeProjection();active=false;ui.removeCallbacks(store.push);net.shutdown();paper.clear();render.shutdown();store.disk.shutdown();super.onDestroy();}
     final Runnable tick=this::poll;
 
     // Only contact a literal loopback address, without proxies, cookies or redirects.
@@ -190,9 +190,11 @@ public class Main extends Activity {
                         title.setText(s.optString("name"));
                         message(id.isEmpty()?"Waiting for compilation…":"");
                         if(next!=null){
+                            boolean restore=paper.doc==null || !store.key.equals(k);
+                            if(restore)paper.savePosition();
                             rev=id;paper.install(next);
                             store.install(k,s.optString("name"),data,local);
-                            desk.installed();
+                            desk.installed();paper.restoredProject(k,restore);
                         }else if(data!=null && gen==store.generation && !store.sending)store.merge(data,false);
                         JSONObject j=s.optJSONObject("jump");
                         if(j!=null && !seen.equals(j.optString("id"))){

@@ -65,6 +65,65 @@ final class Reader extends View {
     final Ink ink;
     boolean slides,margin,secondary;
     int slide,blank;
+    final ArrayDeque<JSONObject> backStack=new ArrayDeque<>(),forwardStack=new ArrayDeque<>();
+    JSONObject location(){
+        int i=doc==null?0:index(dy+getHeight()*.4f);
+        if(canvasMode())i=slide;
+        return Ink.obj("page",i+1,"y",doc==null?0:(dy-pageY(i))/scales[i],
+            "zoom",zoom,"dx",doc==null?0:dx/scales[i],"margin",margin);
+    }
+    void restore(JSONObject pos){
+        if(doc==null || pos==null)return;
+        int i=Math.max(0,Math.min(doc.n-1,pos.optInt("page",1)-1));
+        ink.board="";slide=i;fling.forceFinished(true);mark=-1;
+        zoom=Math.max(.45f,Math.min(5,(float)pos.optDouble("zoom",1)));
+        margin=pos.optBoolean("margin");layoutPages();
+        dy=pageY(i)+(float)pos.optDouble("y",0)*scales[i];
+        dx=(float)pos.optDouble("dx",0)*scales[i];clamp();invalidate();
+    }
+    void rememberLocation(){
+        if(doc==null || secondary || slides)return;
+        backStack.push(location());while(backStack.size()>80)backStack.removeLast();
+        forwardStack.clear();
+    }
+    void history(boolean back){
+        ArrayDeque<JSONObject> from=back?backStack:forwardStack,to=back?forwardStack:backStack;
+        if(from.isEmpty()){app.toast(back?"No earlier location":"No later location");return;}
+        to.push(location());restore(from.pop());
+    }
+    void navigate(int p,float y){
+        rememberLocation();ink.board="";go(p);
+        if(y>=0 && !slides){dy=pageY(slide)+y*scales[slide]-getHeight()*.35f;clamp();invalidate();}
+    }
+    String locationKey="";
+    void savePosition(){
+        if(doc!=null && !secondary && !slides && board().isEmpty() && !locationKey.isEmpty())
+            app.getSharedPreferences("leaf-reading",0).edit().putString(locationKey,location().toString()).apply();
+    }
+    void restoredProject(String k,boolean restoreSaved){
+        if(!k.equals(locationKey)){backStack.clear();forwardStack.clear();}
+        locationKey=k;
+        if(restoreSaved)try{
+            String raw=app.getSharedPreferences("leaf-reading",0).getString(k,"");
+            if(!raw.isEmpty())restore(new JSONObject(raw));
+        }catch(Exception ignored){}
+    }
+    final Runnable saveReading=this::savePosition;
+    void rememberSoon(){
+        if(!secondary && !slides && board().isEmpty()){
+            removeCallbacks(saveReading);postDelayed(saveReading,550);
+        }
+    }
+    int searchPage=-1;
+    List<RectF> searchRects=Collections.emptyList();
+    void searchHighlight(int i,List<RectF> rects){
+        searchPage=i;searchRects=rects;invalidate();
+    }
+    void searchPaint(Canvas c,int i){
+        if(searchPage!=i)return;
+        Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);p.setColor(0x70ff9c2e);
+        for(RectF b:searchRects)c.drawRect(b,p);
+    }
     String board(){return secondary?"":ink.board;}
     boolean canvasMode(){return slides || !board().isEmpty();}
     int pageAt(float y){return canvasMode()?slide:index(dy+y);}
@@ -157,6 +216,7 @@ final class Reader extends View {
         touch.setOnDoubleTapListener(null);
     }
     void clear(){
+        removeCallbacks(saveReading);searchPage=-1;searchRects=Collections.emptyList();
         previousTap=0;
         Doc old=doc;doc=null;
         if(old!=null){old.retired=true;app.render.execute(old::close);}
@@ -265,7 +325,7 @@ final class Reader extends View {
         if(doc==null)return;
         if(getWidth()==0){post(()->jump(j));return;}
         int i=j.optInt("page")-1;if(i<0 || i>=doc.n)return;
-        ink.board="";slide=i;blank=0;fling.forceFinished(true);mark=i;
+        rememberLocation();searchPage=-1;app.desk.blank(0);ink.board="";slide=i;blank=0;fling.forceFinished(true);mark=i;
         float x=(float)j.optDouble("x"),y=(float)j.optDouble("y");
         box=new RectF(x,y,x+(float)j.optDouble("w"),y+(float)j.optDouble("h"));
         dy=pageY(i)+box.centerY()*scales[i]-getHeight()*.38f;
@@ -289,6 +349,8 @@ final class Reader extends View {
     }
     protected void onDraw(Canvas c){
         if(doc==null)return;
+        if(!secondary && app.desk!=null)app.desk.extras.renderUpdate();
+        rememberSoon();
         if(canvasMode()){
             if(!secondary && current!=slide){current=slide;app.count.setText((slide+1)+" / "+doc.n);}
             c.drawColor(blank==2?Color.WHITE:Color.BLACK);if(blank!=0)return;
@@ -301,7 +363,7 @@ final class Reader extends View {
                 if(b==null || b.getWidth()<px)load(i,px);
                 if(b!=null)c.drawBitmap(b,null,area,paint);
             }
-            c.save();c.clipRect(area);c.translate(x,y);c.scale(s,s);ink.draw(c,i+1,board());c.restore();
+            c.save();c.clipRect(area);c.translate(x,y);c.scale(s,s);if(sheet)app.desk.extras.paper(c,board());ink.draw(c,i+1,board());if(!sheet)searchPaint(c,i);c.restore();
             return;
         }
         int first=index(dy), center=index(dy+getHeight()*.4f);
@@ -319,7 +381,7 @@ final class Reader extends View {
             if(b!=null)c.drawBitmap(b,null,r,paint);
             if(margin){paint.setColor(0xfffffbec);c.drawRect(r.right,py,r.right+180*s,r.bottom,paint);}
             c.save();c.translate(x,py);c.scale(s,s);
-            if(!secondary)ink.draw(c,i+1,"");
+            if(!secondary){ink.draw(c,i+1,"");searchPaint(c,i);}
             c.restore();
             if(mark==i && b!=null && expiry==0){
                 expiry=SystemClock.uptimeMillis()+3500;postInvalidateDelayed(3550);

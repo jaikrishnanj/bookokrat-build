@@ -1,4 +1,4 @@
-# Leaf 0.5 | Proofreading and presenting
+# Leaf 0.6 | Proofreading and presenting
 
 Install **both** downloads. Update Leaf in place, run the companion installer, and restart Neovim. Keep the same compiler and SyncTeX settings. Optional: `pkg install poppler` adds pdftotext for a second way of matching text after reflow.
 
@@ -13,7 +13,7 @@ Install **both** downloads. Update Leaf in place, run the companion installer, a
 ## Ink
 
 - The laser leaves a complete translucent glowing trace until pen-up. Each stroke fades separately over 2.1 seconds. Laser marks are never saved.
-- **Leaf → Scratch pages → select page → Delete scratch page** deletes a sheet with its notes and ink. On an open sheet use **Leaf → Delete scratch page**. Undo restores the entire sheet; reopen it from Scratch pages.
+- **Leaf → Scratch pages → ×** deletes a sheet with its notes and ink. On an open sheet use **Leaf → Delete scratch page**. Undo restores the entire sheet; reopen it from Scratch pages.
 
 - Pen, fountain pen and textured pencil use pressure. Highlighter is translucent. The coloured dot opens swatches or a custom hex colour. The three horizontal strokes change width. Choose Line or Arrow and drag between endpoints. Almost straight long strokes snap to a line.
 - Eraser removes whole strokes; Partial Eraser trims segments. Scrub back and forth horizontally at least three reversals with a pen to erase intersecting handwriting. Turn this off via **Disable scratch-out**. No gesture deletes typeset text or modifies TeX.
@@ -48,3 +48,13 @@ Keep the Beamer .nav beside the PDF for frame grouping. Temporary ink follows ov
 Leaf saves a private local copy and sends changes to **main.leaf.json** beside the master source. Commit the sidecar alongside the TeX files if you want it in Git. It contains handwriting, text snippets and note contents. Do not commit it to public repositories if the review is private. Use one active editor per project and sync changes before switching devices. Git conflicts require manual resolution.
 
 Each anchored mark is moved by translation, not distorted to fit a new paragraph. Leaf uses a unique rendered line when available and source context with SyncTeX otherwise. This is best effort, especially with display math, repeated text, changed macros, large rewrites, or offline changes made against a different build. Review the **?** entries under Corrections. Choose **Reattach**, then finger-tap the correct place. Never rely on an automatic match for a final proofread. The build PDF and TeX files remain untouched.
+
+
+## Reading and drawing shortcuts (0.6)
+
+- Ctrl-F finds PDF text on Android 15+. Ctrl-G / Ctrl-Shift-G cycle through matches. Leaf also lists the search controls.
+- Ctrl-H hides/shows annotations. Alt-Left / Alt-Right revisit locations after jumps. Ctrl-D adds a named bookmark; open or delete it from Leaf → Bookmarks. Reading position and zoom are remembered per document on this device.
+- Hold the pen still for about half a second at the end of a drawn line, closed ellipse or rectangle to snap it to a regular shape.
+- Leaf → Pen presets stores three tool/colour/width combinations. Leaf → Scratch paper changes an open sheet to blank, ruled, dotted or squared.
+- Lasso marks and use Ctrl-C/Ctrl-V to duplicate them at the centre of another page or scratch sheet. Leaf → Keyboard shortcuts changes key combinations or resets defaults.
+- Ctrl-T opens page/slide thumbnails. In presentation mode, Leaf → Presenter view gives a next-slide panel and buttons; a separate Android presentation display gets the current slide and annotations. If the connection is mirrored or no presentation display is available, the view is a local rehearsal panel.

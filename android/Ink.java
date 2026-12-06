@@ -10,7 +10,7 @@ final class Ink {
     final Main a;
     final Reader r;
     String tool="Pen", board="", chosen="";
-    boolean finger=false, permanent=false, scratch=true, showDone=false;
+    boolean hidden=false, finger=false, permanent=false, scratch=true, showDone=false;
     int color=0xff1756bb;
     float size=1.6f;
     final LinkedHashMap<String,JSONObject> items=new LinkedHashMap<>();
@@ -72,7 +72,7 @@ final class Ink {
             if(j!=null && j.optJSONArray("pts")!=null && j.optJSONArray("pts").length()>=3)items.put(k,j);
         }
         if(!board.isEmpty() && !board.startsWith("white:") && !items.containsKey(board))board="";
-        if(reset){trails.clear();beam=null;undo.clear();redo.clear();selected.clear();temp.clear();live=null;pointer=-1;board="";}
+        if(reset){r.removeCallbacks(holdShape);trails.clear();beam=null;undo.clear();redo.clear();selected.clear();temp.clear();live=null;pointer=-1;board="";}
         r.invalidate();
     }
     void remember(){
@@ -111,7 +111,7 @@ final class Ink {
         return p;
     }
     boolean visible(JSONObject j,int p,String sheet){
-        if(j.optBoolean("orphan") || (!showDone && j.optBoolean("done")))return false;
+        if(j.optString("kind").equals("Bookmark") || j.optBoolean("orphan") || (!showDone && j.optBoolean("done")))return false;
         if(!sheet.equals(j.optString("board")))return false;
         if(!sheet.isEmpty())return true;
         return j.optBoolean("overlay")?frame(j.optInt("page"))==frame(p):j.optInt("page")==p;
@@ -131,7 +131,7 @@ final class Ink {
             p.setColor(j.optBoolean("done")?0xff477869:0xffba4126);c.drawCircle(x,y,6,p);
             p.setTextSize(9);p.setColor(Color.WHITE);p.setTextAlign(Paint.Align.CENTER);c.drawText("!",x,y+3,p);return;
         }
-        if(k.equals("Board"))return;
+        if(k.equals("Board") || k.equals("Bookmark"))return;
         boolean marker=k.equals("Highlighter"),pencil=k.equals("Pencil"),fountain=k.equals("Fountain");
         if(marker){p.setAlpha(88);p.setStrokeCap(Paint.Cap.SQUARE);}
         if(k.equals("Lasso")){p.setPathEffect(new DashPathEffect(new float[]{4,3},0));p.setStrokeWidth(1);}
@@ -161,7 +161,7 @@ final class Ink {
         }
     }
     void draw(Canvas c,int p,String sheet){
-        for(Map.Entry<String,JSONObject> e:items.entrySet()){
+        if(!hidden)for(Map.Entry<String,JSONObject> e:items.entrySet()){
             JSONObject j=e.getValue();if(!visible(j,p,sheet))continue;
             boolean sel=selected.contains(e.getKey());
             c.save();if(sel && moving)c.translate(mx,my);drawStroke(c,j,pen);
@@ -170,7 +170,7 @@ final class Ink {
                 pen.setStyle(Paint.Style.STROKE);pen.setStrokeWidth(.8f);c.drawRect(b,pen);
             }c.restore();
         }
-        for(JSONObject j:temp)if(visible(j,p,sheet))drawStroke(c,j,pen);
+        if(!hidden)for(JSONObject j:temp)if(visible(j,p,sheet))drawStroke(c,j,pen);
         long now=SystemClock.uptimeMillis();
         for(Iterator<Trail> it=trails.iterator();it.hasNext();){
             Trail t=it.next();float remain=1-(now-t.lift)/(float)FADE;
@@ -249,7 +249,15 @@ final class Ink {
             if(pieces!=null){hit=true;temp.remove(j);temp.addAll(pieces);}
         }return hit;
     }
+    boolean snapped;
+    final Runnable holdShape=this::recognizeShape;
+    void recognizeShape(){
+        if(pointer<0 || live==null || r.doc==null || !Arrays.asList("Pen","Pencil","Fountain").contains(active))return;
+        JSONArray shape=Shape.snap(pts);
+        if(shape!=null){pts=shape;put(live,"pts",pts);put(live,"kind","Shape");snapped=true;r.invalidate();}
+    }
     void point(float sx,float sy,float pressure){
+        if(snapped)return;
         float x=(sx-r.originX(page-1))/r.factor(page-1),y=(sy-r.originY(page-1))/r.factor(page-1);
         if(pts.length()>0 && Math.hypot(x-n(pts,pts.length()-3),y-n(pts,pts.length()-2))<.28)return;
         if(pts.length()==0){startX=x;startY=y;}
@@ -260,20 +268,22 @@ final class Ink {
             else{beam.path.lineTo(x,y);beam.moved=true;}
         }
         add(pts,x,y,pressure);
+        r.removeCallbacks(holdShape);if(pts.length()>=12)r.postDelayed(holdShape,480);
     }
     boolean touch(MotionEvent e){
         int act=e.getActionMasked(),i=e.getActionIndex();
         boolean down=act==0 || act==5,up=act==1 || act==6;
-        if(act==3){pointer=-1;live=null;beam=null;moving=false;r.invalidate();return true;}
+        if(act==3){r.removeCallbacks(holdShape);pointer=-1;live=null;beam=null;moving=false;r.invalidate();return true;}
         if(pointer<0){
             if(!down)return SystemClock.uptimeMillis()<blockUntil;
             int t=e.getToolType(i);boolean stylus=t==2 || t==4;
             if(!stylus && (SystemClock.uptimeMillis()<blockUntil || (t==1 && e.getTouchMajor(i)>a.dp(38))))return true;
             if(!stylus && (!finger || (e.getMetaState()&KeyEvent.META_CTRL_ON)!=0))return false;
             if(tool.equals("Hand") && t!=4)return false;
+            if(hidden && !tool.equals("Laser")){hidden=false;}
             r.fling.forceFinished(true);
             page=r.pageAt(e.getY(i))+1;
-            pointer=e.getPointerId(i);beam=null;moving=false;
+            pointer=e.getPointerId(i);snapped=false;beam=null;moving=false;
             active=t==4 || (e.getButtonState()&MotionEvent.BUTTON_STYLUS_PRIMARY)!=0?"Eraser":tool;
             if((e.getButtonState()&MotionEvent.BUTTON_STYLUS_SECONDARY)!=0)active="Laser";
             pts=new JSONArray();
@@ -294,7 +304,7 @@ final class Ink {
         for(int h=0;h<e.getHistorySize();h++)point(e.getHistoricalX(idx,h),e.getHistoricalY(idx,h),e.getHistoricalPressure(idx,h));
         point(e.getX(idx),e.getY(idx),e.getPressure(idx));
         if(up && e.getPointerId(i)==pointer){
-            pointer=-1;
+            pointer=-1;r.removeCallbacks(holdShape);
             if((e.getFlags()&MotionEvent.FLAG_CANCELED)!=0){live=null;beam=null;moving=false;}
             else finish();
         }
@@ -314,9 +324,9 @@ final class Ink {
                 JSONObject v=e.getValue();if(!visible(v,page,board) || v.optString("kind").equals("Board"))continue;
                 RectF b=bounds(v.optJSONArray("pts"));if(inside(b.centerX(),b.centerY(),pts))selected.add(e.getKey());
             }
-            a.toast(selected.size()+" selected · drag a selected mark");return;
+            a.toast(selected.size()+" selected · drag or use Leaf → Copy selection");return;
         }
-        if(active.equals("Pen") || active.equals("Fountain") || active.equals("Pencil")){
+        if(!snapped && (active.equals("Pen") || active.equals("Fountain") || active.equals("Pencil"))){
             int end=pts.length()-3;float x=n(pts,end),y=n(pts,end+1);
             double len=Math.hypot(x-startX,y-startY);
             if(len>48 && end>=9){
@@ -333,8 +343,30 @@ final class Ink {
                 JSONObject m=copy(v);put(m,"pts",translate(v.optJSONArray("pts"),mx,my));m.remove("anchor");m.remove("rendered");items.put(k,m);
             }moving=false;
         }else if(active.contains("Eraser"))erase(active.startsWith("Partial"),false);
-        else if(!(scribble() && erase(false,true))){
+        else if(snapped || !(scribble() && erase(false,true))){
             if(r.slides && (!permanent || board.startsWith("white:")))temp.add(j);else items.put(uid(),j);
+        }
+        changed(old);
+    }
+    final ArrayList<JSONObject> clipboard=new ArrayList<>();
+    void copySelection(){
+        clipboard.clear();for(String id:selected){JSONObject j=items.get(id);if(j!=null)clipboard.add(copy(j));}
+        a.toast(clipboard.size()+" marks copied");
+    }
+    void paste(){
+        if(clipboard.isEmpty())return;
+        int p=r.currentPage();float x=r.board().isEmpty()?r.doc.w[p-1]/2f:400;
+        float y=r.board().isEmpty()?(r.dy+r.getHeight()*.40f-r.pageY(p-1))/r.scales[p-1]:525;
+        if(r.slides && r.board().isEmpty())y=r.doc.h[p-1]/2f;
+        RectF rect=null;
+        for(JSONObject j:clipboard){RectF b=bounds(j.optJSONArray("pts"));if(rect==null)rect=b;else rect.union(b);}
+        JSONObject old=all();remember();selected.clear();
+        for(JSONObject original:clipboard){
+            JSONObject j=copy(original);
+            put(j,"pts",translate(j.optJSONArray("pts"),x-rect.centerX(),y-rect.centerY()));
+            put(j,"page",p);put(j,"board",board);put(j,"digest",a.store.digest());put(j,"overlay",r.slides);
+            j.remove("anchor");j.remove("rendered");j.remove("orphan");
+            String id=uid();items.put(id,j);selected.add(id);
         }
         changed(old);
     }
