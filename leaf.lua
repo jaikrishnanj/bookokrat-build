@@ -2,7 +2,8 @@
 if vim.g.loaded_leaf then return end
 vim.g.loaded_leaf = true
 local dir = vim.fn.fnamemodify(debug.getinfo(1, 'S').source:sub(2), ':p:h')
-local job, session, target, pending, lastwin
+local job, session, pending, lastwin
+local watcher, master
 local function note(s) vim.notify('Leaf: '..s) end
 local function send(t) vim.fn.chansend(job, vim.json.encode(t)..'\n') end
 local function open()
@@ -43,7 +44,8 @@ local function receive(e)
 end
 local function stop()
   if job then vim.fn.jobstop(job) end
-  job,session,target,pending=nil,nil,nil,nil
+  if watcher then vim.fn.jobstop(watcher); watcher=nil end
+  job,session,pending=nil,nil,nil
 end
 local function view()
   lastwin=vim.api.nvim_get_current_win()
@@ -56,7 +58,9 @@ local function bind(buf)
   end
 end
 local function start(arg,forward)
-  local v=vim.b.vimtex or {}
+  local v={}
+  if vim.fn.exists('b:vimtex.tex')==1 then v.tex=vim.fn.eval('b:vimtex.tex') end
+  master=v.tex or vim.api.nvim_buf_get_name(0)
   local root=vim.fn.fnamemodify(v.tex or vim.api.nvim_buf_get_name(0),':p:h')
   local pdf
   if arg ~= '' then
@@ -64,7 +68,10 @@ local function start(arg,forward)
     if not v.tex then root=vim.fn.fnamemodify(vim.api.nvim_buf_get_name(0),':p:h') end
   else
     if v.tex then
-      local ok,file=pcall(vim.fn.eval,"b:vimtex.out('pdf')")
+      local ok,file=pcall(vim.fn.eval,"b:vimtex.compiler.get_file('pdf')")
+      if not ok or file=='' then
+        ok,file=pcall(vim.fn.eval,"b:vimtex.compiler.get_output_signature('pdf')")
+      end
       if ok and type(file)=='string' and file~='' then
         pdf=file:sub(1,1)=='/' and file or root..'/'..file
       end
@@ -74,7 +81,7 @@ local function start(arg,forward)
   if vim.g.leaf_root then root=vim.fn.fnamemodify(vim.g.leaf_root,':p') end
   stop()
   lastwin=vim.api.nvim_get_current_win()
-  target=pdf
+  if vim.fn.executable('python')==0 then return note('Run pkg install python') end
   local tail=''
   job=vim.fn.jobstart({'python',dir..'/leaf.py',root,pdf},{
     on_stdout=function(id,data)
@@ -87,7 +94,7 @@ local function start(arg,forward)
       end
     end,
     on_stderr=function(_,d) if d[1]~='' then note(table.concat(d,' ')) end end,
-    on_exit=function(id) if job==id then job,session,target=nil,nil,nil end end
+    on_exit=function(id) if job==id then job,session=nil,nil end end
   })
   if job<=0 then job=nil; return note('Cannot start Python') end
   for _,b in ipairs(vim.api.nvim_list_bufs()) do bind(b) end
@@ -98,6 +105,18 @@ vim.api.nvim_create_autocmd({'FileType','BufEnter'},{callback=function(e)
 end})
 vim.api.nvim_create_user_command('LeafStart',function(a) start(a.args,false) end,{nargs='?',complete='file'})
 vim.api.nvim_create_user_command('LeafView',function() if job then view() else start('',true) end end,{})
+vim.api.nvim_create_user_command('LeafWatch',function()
+  if watcher then return note('Already watching') end
+  if vim.fn.executable('latexmk')==0 then return note('Install latexmk or use your existing compiler') end
+  if not job then start('',false) end
+  if not job then return end
+  watcher=vim.fn.jobstart({'latexmk','-pvc','-view=none','-pdf','-synctex=1',
+    '-interaction=nonstopmode','-file-line-error',vim.fn.fnamemodify(master,':t')},{
+    cwd=vim.fn.fnamemodify(master,':h'),
+    on_exit=function(id,code) if id==watcher then
+      watcher=nil;note('latexmk stopped ('..code..'). Check the TeX log.')
+    end end})
+end,{})
 vim.api.nvim_create_user_command('LeafOpen',open,{})
 vim.api.nvim_create_user_command('LeafPair',function()
   if session then note(session.port..'-'..session.token) else note('Run :LeafStart first') end

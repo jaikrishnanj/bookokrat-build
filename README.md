@@ -1,0 +1,40 @@
+# Leaf · Android PDF preview for Neovim in Termux
+
+Install the signed Leaf.apk on Android 9 or newer. Run the following in Termux Launcher with a working LaTeX installation. This assumes the companion archive is in Downloads.
+
+```sh
+pkg install python
+termux-setup-storage
+tar -xzf ~/storage/downloads/Leaf-Termux.tar.gz -C ~
+bash ~/Leaf-Termux/install.sh
+cd ~/Leaf-Termux/demo
+nvim main.tex
+```
+
+Allow shared storage access if prompted; it is only used here to extract the download. The plugin goes in your Neovim configuration under plugin/. Restart Neovim after installation. You need Neovim 0.10+, Python 3.9+ and the TeX Live `synctex` command. Check with `command -v synctex`. For :LeafWatch you also need latexmk and pdflatex. Use the native Termux tools in PATH, with no global glibc LD_LIBRARY_PATH.
+
+## First run
+
+1. In the demo's main.tex, run `:LeafWatch`. This starts latexmk in continuous PDF mode, then displays the compiled document in Leaf. Keep Neovim running. Put Leaf and Termux Launcher side by side using Android split screen.
+2. Double-tap the sentence on page two that says “Double-tap this sentence…” to return to chapter.tex, line 5. The cursor moves even if Android keeps keyboard focus in Leaf. Tap Termux to type.
+3. Scroll back to page one in Leaf. In Neovim, run `:LeafView` on that same line. The second page should appear with an amber highlight. Edit the sentence and save; Leaf reloads while preserving zoom and position.
+
+If you already compile with VimTeX or another watcher, use `:LeafStart` **instead of** :LeafWatch. Compile with `-synctex=1`, keeping the .synctex.gz beside the PDF. Use `:LeafStart build/main.pdf` from the main source buffer to override the path. To stop VimTeX from opening another viewer automatically, set `vim.g.vimtex_view_automatic = 0` before loading VimTeX. Start VimTeX continuous compilation with `:VimtexCompile`.
+
+| Action | Control |
+|---|---|
+| Forward search | `:LeafView` or local leader then `lv` (normally `\lv`) after starting |
+| Inverse search | Double-tap or Ctrl-click text |
+| Scroll or zoom | Swipe, wheel, pinch or Ctrl-wheel; tap page count to fit width |
+| Reconnect | `:LeafOpen`; if Android blocks launching, open Leaf yourself, tap Leaf and paste the `:LeafPair` code |
+| End session | `:LeafStop` or close the launching Neovim |
+
+The local mapping takes precedence in TeX buffers during use. Set `vim.g.leaf_map = 0` before starting to keep your own mappings. Set `vim.g.leaf_manual = 1` for manual pairing. A pairing code is private to that running editor session. The helper listens on loopback only and sends inverse search events over the plugin's private child-process pipe. There is no exposed Neovim RPC server. Only the active PDF is transferred, not your source tree. The Android app uses a private temporary PDF, removed after opening. No storage permission is needed by Leaf.
+
+## Scope
+
+One active project per editor. Start from the main file and keep included sources under its directory. For another project root set `vim.g.leaf_root` to its absolute path. Use ordinary, unrotated, uncropped TeX PDFs. SyncTeX selects the nearest typeset line; whitespace, macros and equations may map to a neighboring line. Source changes take effect after compilation. The last preview may remain visible if the build fails or Android suspends Termux. The APK is locally signed; other builds have different signing keys and may require uninstalling the previous copy.
+
+## Build and tests (source branch)
+
+With JDK 17 or 21, Android SDK platform 35, Build Tools 35.0.0, zip and openssl, set ANDROID_HOME and run `bash build.sh`. Keep out/leaf.p12 and out/password private to sign subsequent builds. Run `python3 tests/check.py` with Neovim, python, msgpack, pdflatex and synctex in PATH. For the Android test, install Pillow, start an unlocked test emulator with adb and set DEVICE=1. Only the emulator test uses adb forwarding; the tablet uses its own loopback interface.
