@@ -26,9 +26,11 @@ If you already compile with VimTeX or another watcher, Leaf starts automatically
 |---|---|
 | Forward search | `:LeafView` or local leader then `lv` (normally `\lv`) after starting |
 | Inverse search | Double-tap or Ctrl-click text |
-| Scroll or zoom | Swipe, wheel, pinch or Ctrl-wheel; tap page count to fit cropped text width; long-press for full page width |
+| Scroll or zoom | Swipe, wheel, pinch or Ctrl-wheel; tap page count to jump to a page; long-press to toggle cropped and full width |
 | Reconnect | `:LeafOpen`; if Android blocks launching, open Leaf yourself, tap Leaf and paste the `:LeafPair` code |
 | End session | `:LeafStop` or close the launching Neovim |
+
+Leaf follows Android light and dark mode while retaining original PDF colours.
 
 Opening a TeX buffer automatically starts Leaf once per project detected by VimTeX (otherwise once per Neovim session). Set `vim.g.leaf_auto = 0` to disable this or `vim.g.leaf_auto_open = 0` to start the connection silently. The viewer defaults to cropped content fit to width; pinch inward or Ctrl-wheel down to restore margins, or long-press the page count.
 

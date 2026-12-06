@@ -45,14 +45,49 @@ public class Main extends Activity {
     String termuxPackage="com.termux";
     int dp(int x){return Math.round(x*getResources().getDisplayMetrics().density);}
     TextView label(String s,int size,int color){
-        TextView v=new TextView(this); v.setText(s); v.setTextSize(size); v.setTextColor(color);
+        TextView v=new TextView(this); v.setText(s); v.setTextSize(size); v.setTextColor(dark() && color!=Color.WHITE ? (color==0xff932e25 || color==0xff8c4038 ? 0xffffb4ab : 0xffdcece4) : color);
         v.setGravity(Gravity.CENTER_VERTICAL); v.setSingleLine(true);
         v.setPadding(dp(12),0,dp(12),0); return v;
+    }
+    boolean dark(){
+        return (getResources().getConfiguration().uiMode & android.content.res.Configuration.UI_MODE_NIGHT_MASK)
+            == android.content.res.Configuration.UI_MODE_NIGHT_YES;
+    }
+    void pagePicker(){
+        if(paper.doc==null)return;
+        EditText field=new EditText(this);
+        field.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
+        field.setSingleLine(true);
+        field.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_GO);
+        field.setHint("1 – "+paper.doc.n);
+        field.setText(String.valueOf(paper.currentPage()));
+        field.selectAll();
+        FrameLayout box=new FrameLayout(this);box.setPadding(dp(24),dp(8),dp(24),0);box.addView(field,-1,-2);
+        AlertDialog dialog=new AlertDialog.Builder(this).setTitle("Go to page")
+            .setView(box).setNegativeButton("Cancel",null)
+            .setPositiveButton("Go",null).create();
+        Runnable go=()->{
+            if(paper.doc==null){dialog.dismiss();return;}
+            int page=0;
+            try{page=Integer.parseInt(field.getText().toString());}catch(NumberFormatException ignored){}
+            if(page<1 || page>paper.doc.n){
+                field.setError("Enter a page from 1 to "+paper.doc.n);field.selectAll();return;
+            }
+            dialog.dismiss();paper.navigate(page,-1);
+        };
+        field.setOnEditorActionListener((v,id,event)->{
+            if(event!=null && event.getAction()!=KeyEvent.ACTION_DOWN)return true;
+            go.run();return true;
+        });
+        dialog.show();
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->go.run());
+        field.requestFocus();
+        dialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE);
     }
     public void onCreate(Bundle b){
         super.onCreate(b);
         root=new LinearLayout(this); root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackgroundColor(0xffeff5f0);
+        root.setBackgroundColor((dark()?0xff101915:0xffeff5f0));
         root.setOnApplyWindowInsetsListener((v,i)->{
             v.setPadding(i.getSystemWindowInsetLeft(),i.getSystemWindowInsetTop(),i.getSystemWindowInsetRight(),i.getSystemWindowInsetBottom());return i;
         });
@@ -72,14 +107,14 @@ public class Main extends Activity {
         title.setEllipsize(android.text.TextUtils.TruncateAt.MIDDLE);
         count=label("",14,0xff163c34);
         bar.setGravity(Gravity.CENTER_VERTICAL);bar.setPadding(dp(6),0,dp(6),0);bar.addView(logo,-2,dp(42));title.setMaxWidth(dp(132));bar.addView(title,-2,-1);bar.addView(count,-2,-1);
-        count.setBackground(SurfaceStyle.round(this,0xffdce9e2,18));count.getLayoutParams().height=dp(36);root.addView(bar,-1,dp(56));
+        count.setBackground(SurfaceStyle.round(this,(dark()?0xff30473e:0xffdce9e2),18));count.getLayoutParams().height=dp(36);root.addView(bar,-1,dp(56));
         status=label("Run :LeafStart in Neovim",14,0xff174d42);
-        status.setBackgroundColor(0xffdbefde); root.addView(status,-1,dp(38));
+        status.setBackgroundColor((dark()?0xff203d31:0xffdbefde)); root.addView(status,-1,dp(38));
         store=new Store(this);paper=new Reader(this);stage=new FrameLayout(this);
         stage.addView(paper);root.addView(stage,new LinearLayout.LayoutParams(-1,0,1));
         desk=new Desk(this);
-        count.setOnClickListener(v->paper.fit());
-        count.setOnLongClickListener(v->{paper.full();return true;});
+        count.setOnClickListener(v->pagePicker());
+        count.setOnLongClickListener(v->{if(paper.zoom<=.46f)paper.fit();else paper.full();return true;});
         title.setOnClickListener(v->pairDialog());
         setContentView(root);
         configure(getIntent());

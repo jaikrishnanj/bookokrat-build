@@ -164,7 +164,7 @@ final class Reader extends View {
     float tapX,tapY;
     Reader(Main a){
         super(a);app=a;ink=new Ink(a,this);gap=a.dp(10);fling=new OverScroller(a);
-        setBackgroundColor(0xffe6e9e6);
+        setBackgroundColor((a.dark()?0xff0c100f:0xffe6e9e6));
         pinch=new ScaleGestureDetector(a,new ScaleGestureDetector.SimpleOnScaleGestureListener(){
             public boolean onScale(ScaleGestureDetector d){
                 scale(zoom*d.getScaleFactor(),d.getFocusX(),d.getFocusY());return true;

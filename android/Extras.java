@@ -107,7 +107,7 @@ final class Extras {
     }
     void showSearchBar(){
         if(findBar==null){
-            findBar=new LinearLayout(a);findBar.setGravity(Gravity.CENTER_VERTICAL);findBar.setBackgroundColor(0xffe5f1eb);
+            findBar=new LinearLayout(a);findBar.setGravity(Gravity.CENTER_VERTICAL);findBar.setBackgroundColor((a.dark()?0xff1d3028:0xffe5f1eb));
             findQuery=searchButton("","Edit search",this::search);findQuery.setEllipsize(android.text.TextUtils.TruncateAt.END);
             findQuery.setGravity(Gravity.CENTER_VERTICAL);
             findBar.addView(findQuery,new LinearLayout.LayoutParams(0,-1,1));
@@ -206,7 +206,7 @@ final class Extras {
                 Hit h=matches.get(i);
                 ((TextView)row.getChildAt(0)).setText("Match "+(i+1)+" · Page "+(h.page+1));
                 ((TextView)row.getChildAt(1)).setText(h.preview);
-                row.setBackgroundColor(i==matchIndex?0xffe0f1e7:Color.TRANSPARENT);return row;
+                row.setBackgroundColor(i==matchIndex?(a.dark()?0xff304d40:0xffe0f1e7):Color.TRANSPARENT);return row;
             }
         });
         AlertDialog dialog=new AlertDialog.Builder(a).setTitle(searchErrors>0?matches.size()+" results · "+searchErrors+" pages unavailable":matches.size()+" results for “"+query+"”")
@@ -254,7 +254,7 @@ final class Extras {
             public View getView(int i,View old,ViewGroup parent){
                 LinearLayout row;ImageView image;TextView label;
                 if(old==null){row=new LinearLayout(a);row.setOrientation(LinearLayout.VERTICAL);
-                    image=new ImageView(a);image.setScaleType(ImageView.ScaleType.FIT_CENTER);image.setBackgroundColor(0xfff4f5f2);
+                    image=new ImageView(a);image.setScaleType(ImageView.ScaleType.FIT_CENTER);image.setBackgroundColor((a.dark()?0xff27352f:0xfff4f5f2));
                     row.addView(image,-1,a.dp(105));label=a.label("",13,0xff173d34);label.setGravity(Gravity.CENTER);row.addView(label,-1,a.dp(28));
                 }else{row=(LinearLayout)old;image=(ImageView)row.getChildAt(0);label=(TextView)row.getChildAt(1);}
                 image.setTag(i);label.setText(String.valueOf(i+1));Bitmap b=cache.get(i);image.setImageBitmap(b);

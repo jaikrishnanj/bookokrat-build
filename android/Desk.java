@@ -31,7 +31,7 @@ final class Desk {
         tab.gravity=Gravity.RIGHT|Gravity.TOP;tab.setMargins(0,a.dp(6),a.dp(6),0);
         a.stage.addView(handle,tab);handle.setVisibility(View.GONE);
         tools=new LinearLayout(a);tools.setGravity(Gravity.CENTER_VERTICAL);scroll=new HorizontalScrollView(a);scroll.addView(tools);
-        scroll.setHorizontalScrollBarEnabled(false);scroll.setBackground(SurfaceStyle.round(a,0xffe1ece5,26));
+        scroll.setHorizontalScrollBarEnabled(false);scroll.setBackground(SurfaceStyle.round(a,(a.dark()?0xff22332c:0xffe1ece5),26));
         LinearLayout.LayoutParams strip=new LinearLayout.LayoutParams(0,a.dp(48),1);strip.setMargins(a.dp(5),0,a.dp(5),0);a.bar.addView(scroll,2,strip);
         a.bar.addOnLayoutChangeListener((v,l,t,right,b,ol,ot,or,ob)->{
             int visibility=right-l<a.dp(580)?View.GONE:View.VISIBLE;
@@ -50,7 +50,7 @@ final class Desk {
         v.setImageResource(id);v.setContentDescription(label);v.setTooltipText(label);
         v.setPadding(0,0,0,0);
         GradientDrawable bg=new GradientDrawable();bg.setCornerRadius(a.dp(selected?15:22));
-        bg.setColor(selected?0xffa1f2ce:Color.TRANSPARENT);v.setColorFilter(0xff354f47);
+        bg.setColor(selected?0xffa1f2ce:Color.TRANSPARENT);v.setColorFilter((a.dark()?0xffd5e9df:0xff354f47));
         if(selected)v.setColorFilter(0xff103f36);
         if(name.equals("colour")){
             v.setColorFilter(ink.color);bg.setColor(0xff738e87);
@@ -89,7 +89,7 @@ final class Desk {
         }
     }
     void palette(){
-        GridLayout g=new GridLayout(a);g.setColumnCount(4);g.setBackgroundColor(0xffdfe6e1);
+        GridLayout g=new GridLayout(a);g.setColumnCount(4);g.setBackgroundColor((a.dark()?0xff24342d:0xffdfe6e1));
         AlertDialog d=new AlertDialog.Builder(a).setTitle("Ink colour").setView(g).setNeutralButton("Custom",(v,w)->a.input("Hex colour","#1756bb",value->{
             try{ink.color=Color.parseColor(value);bar();}catch(Exception e){a.toast("Use #RRGGBB");}
         })).create();
@@ -136,7 +136,7 @@ final class Desk {
         choose("Page navigation",new String[]{"Page thumbnails","Go to page","Back in history","Forward in history","Next match","Previous match","Clear search","Add bookmark"},i->{
             switch(i){
                 case 0:extras.thumbnails();break;
-                case 1:a.input("Page number","",v->{try{r.navigate(Integer.parseInt(v),-1);}catch(Exception e){a.toast("Enter a number");}});break;
+                case 1:a.pagePicker();break;
                 case 2:r.history(true);break;case 3:r.history(false);break;
                 case 4:extras.nextMatch(1);break;case 5:extras.nextMatch(-1);break;case 6:extras.clearSearch();break;
                 case 7:extras.bookmark();break;
