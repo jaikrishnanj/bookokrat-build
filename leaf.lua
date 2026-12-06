@@ -30,7 +30,11 @@ local function receive(e)
     if pending then send(pending); pending=nil; if vim.g.leaf_focus == 0 then open() end elseif not automatic or vim.g.leaf_auto_open ~= 0 then open() end
   elseif e.event == 'view' then
     if vim.g.leaf_focus ~= 0 or not opened then open() end
-  elseif e.event == 'error' then note(e.message)
+  elseif e.event == 'corrections' then
+    if #e.items==0 then return note('No open corrections') end
+    vim.ui.select(e.items,{prompt='Leaf corrections',format_item=function(v) return v.title end},
+      function(v) if v and job then send({cmd='select',id=v.id}) end end)
+  elseif e.event == 'error' or e.event == 'info' then note(e.message)
   elseif e.event == 'edit' then
     local buf=vim.fn.bufadd(e.path)
     vim.fn.bufload(buf)
@@ -94,7 +98,7 @@ local function start(arg,forward,auto)
   lastwin=vim.api.nvim_get_current_win()
   if vim.fn.executable('python')==0 then return note('Run pkg install python') end
   local tail=''
-  job=vim.fn.jobstart({'python',dir..'/leaf.py',root,pdf},{
+  job=vim.fn.jobstart({'python',dir..'/leaf.py',root,pdf,master},{
     on_stdout=function(id,data)
       if job~=id then return end
       data[1]=tail..data[1]
@@ -151,3 +155,9 @@ vim.api.nvim_create_user_command('LeafPair',function()
 end,{})
 vim.api.nvim_create_user_command('LeafStop',function() stopped=true;stop() end,{})
 vim.api.nvim_create_autocmd('VimLeavePre',{callback=stop})
+
+for name,action in pairs({Next='next',Prev='prev',Resolve='resolve',Corrections='list'}) do
+  vim.api.nvim_create_user_command('Leaf'..name,function()
+    if session then send({cmd=action}) else note('Open a TeX file first') end
+  end,{})
+end

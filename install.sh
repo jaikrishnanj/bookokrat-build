@@ -3,7 +3,7 @@ set -eu
 cd "$(dirname "$0")"
 config="${XDG_CONFIG_HOME:-$HOME/.config}/${NVIM_APPNAME:-nvim}/plugin"
 mkdir -p "$config"
-for file in leaf.lua leaf.py; do
+for file in leaf.lua leaf.py review.py; do
   if [ -e "$config/$file" ] && ! cmp -s "$file" "$config/$file"; then
     cp -p "$config/$file" "$config/$file.bak.$(date +%s)"
   fi

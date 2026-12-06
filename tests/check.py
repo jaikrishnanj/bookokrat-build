@@ -139,6 +139,35 @@ with tempfile.TemporaryDirectory() as td:
             wait(lambda:ink_span()>full*1.2,12)
             screenshot().save(base/'out'/'cropped.png')
             print('PASS: tap page counter restores cropped fit',flush=True)
+        def book():return request('/book')
+        def post(changes):return request('/book',dict(key=s['key'],rev=s['rev'],changes=changes))
+        if device:
+            adb('shell','input','stylus','swipe','340',y,'650',str(int(y)+12),'480')
+            time.sleep(1)
+            screenshot().save(base/'out'/'ink.png')
+            wait(lambda:book()['items'])
+            mark=next(iter(book()['items'].values()))
+            assert mark['kind']=='Pen' and mark['page']==2,mark
+            print('PASS: Android stylus stroke saved to project',flush=True)
+            adb('shell','input','keyevent','135')
+            time.sleep(.8)
+            screenshot().save(base/'out'/'slides.png')
+            adb('shell','input','keyevent','30')
+            time.sleep(.5)
+            assert screenshot().getpixel((500,500))[0]<30
+            adb('shell','input','keyevent','30')
+            adb('shell','input','keyevent','111')
+            print('PASS: presentation, blackout and escape',flush=True)
+        data=book()
+        note=dict(kind='Note',page=2,pts=[hit['x'],hit['y'],1],text='Check theorem',digest=data['digest'])
+        post({'note':note})
+        command('edit main.tex')
+        command('LeafNext')
+        wait(lambda:expr('expand("%:t")')=='chapter.tex')
+        assert expr('line(".")')=='5'
+        command('LeafResolve')
+        wait(lambda:book()['items']['note'].get('done'))
+        print('PASS: Neovim correction navigation and resolution',flush=True)
         previous=Path('main.pdf').read_bytes()
         Path('main.pdf').write_bytes(previous[:300])
         assert state()['rev']==s['rev'] and state()['rev']==s['rev']
@@ -146,6 +175,8 @@ with tempfile.TemporaryDirectory() as td:
         compile_tex()
         wait(lambda:state()['rev']!=s['rev'])
         assert state()['jump'] is None
+        assert book()['items']['note']['done']
+        if device: assert any(v['kind']=='Pen' for v in book()['items'].values())
         try: request('/inverse',hit)
         except HTTPError as e: assert e.code==400
         else: raise AssertionError('stale page accepted')

@@ -10,7 +10,7 @@ import android.widget.*;
 import java.io.*;
 import java.net.*;
 import java.util.concurrent.*;
-import org.json.JSONObject;
+import org.json.*;
 
 public class Main extends Activity {
     final ExecutorService net=Executors.newSingleThreadExecutor();
@@ -18,6 +18,24 @@ public class Main extends Activity {
     final Handler ui=new Handler(Looper.getMainLooper());
     TextView title, count, status;
     Reader paper;
+    Store store;
+    Desk desk;
+    LinearLayout root,bar;
+    FrameLayout stage;
+    String previous="";
+    void input(String heading,String initial,java.util.function.Consumer<String> result){
+        EditText t=new EditText(this);t.setText(initial);t.setSelection(initial.length());
+        new AlertDialog.Builder(this).setTitle(heading).setView(t).setPositiveButton("Save",(d,i)->result.accept(t.getText().toString()))
+            .setNegativeButton("Cancel",null).show();
+    }
+    public void onBackPressed(){if(!desk.back())super.onBackPressed();}
+    public boolean onKeyDown(int key,KeyEvent e){return desk.key(key,e)||super.onKeyDown(key,e);}
+    protected void onActivityResult(int req,int result,Intent data){
+        super.onActivityResult(req,result,data);
+        if(result!=RESULT_OK || data==null || data.getData()==null)return;
+        if(req==51)store.standalone(data.getData());
+        if(req==52)desk.export(data.getData());
+    }
     String pair="", rev="", seen="";
     boolean active, busy, switchFocus;
     String termuxPackage="com.termux";
@@ -29,14 +47,14 @@ public class Main extends Activity {
     }
     public void onCreate(Bundle b){
         super.onCreate(b);
-        LinearLayout root=new LinearLayout(this); root.setOrientation(LinearLayout.VERTICAL);
+        root=new LinearLayout(this); root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundColor(0xff103f36);
         root.setOnApplyWindowInsetsListener((v,i)->{
             v.setPadding(i.getSystemWindowInsetLeft(),i.getSystemWindowInsetTop(),i.getSystemWindowInsetRight(),i.getSystemWindowInsetBottom());return i;
         });
-        LinearLayout bar=new LinearLayout(this);
+        bar=new LinearLayout(this);
         TextView logo=label("Leaf",19,0xffbeebc9);logo.setTypeface(Typeface.SERIF,Typeface.BOLD);
-        logo.setOnClickListener(v->pairDialog());
+        logo.setOnClickListener(v->desk.menu());
         title=label("Tap Leaf to pair",14,Color.WHITE);
         title.setEllipsize(android.text.TextUtils.TruncateAt.MIDDLE);
         count=label("",14,0xffd5e5dd);
@@ -44,7 +62,9 @@ public class Main extends Activity {
         root.addView(bar,-1,dp(46));
         status=label("Run :LeafStart in Neovim",14,0xff174d42);
         status.setBackgroundColor(0xffdbefde); root.addView(status,-1,dp(38));
-        paper=new Reader(this);root.addView(paper,new LinearLayout.LayoutParams(-1,0,1));
+        store=new Store(this);paper=new Reader(this);stage=new FrameLayout(this);
+        stage.addView(paper);root.addView(stage,new LinearLayout.LayoutParams(-1,0,1));
+        desk=new Desk(this);
         count.setOnClickListener(v->paper.fit());
         count.setOnLongClickListener(v->{paper.full();return true;});
         title.setOnClickListener(v->pairDialog());
@@ -52,6 +72,7 @@ public class Main extends Activity {
         configure(getIntent());
         connect(getIntent().getStringExtra("pair"));
         if(pair.isEmpty() && b!=null) connect(b.getString("pair"));
+        if(pair.isEmpty())store.offline(getSharedPreferences("leaf",0).getString("last",""));
     }
     protected void onSaveInstanceState(Bundle b){super.onSaveInstanceState(b); b.putString("pair",pair);}
     protected void onNewIntent(Intent i){super.onNewIntent(i);setIntent(i);configure(i);connect(i.getStringExtra("pair"));}
@@ -83,14 +104,14 @@ public class Main extends Activity {
         if(!code.matches("[0-9]{4,5}-[0-9a-f]{32}") || Integer.parseInt(code.split("-")[0])>65535){
             toast("Invalid pairing code"); return;
         }
-        pair=code; rev=seen=""; paper.clear(); title.setText("Connecting…");count.setText("");message("");
+        store.flush();store.remote="";pair=code; rev=seen=""; paper.clear(); title.setText("Connecting…");count.setText("");message("");
         poll();
     }
     void toast(String s){ Toast.makeText(this,s,Toast.LENGTH_SHORT).show(); }
     void message(String s){status.setText(s);status.setVisibility(s.isEmpty()?View.GONE:View.VISIBLE);}
     protected void onStart(){super.onStart();active=true;poll();}
-    protected void onStop(){active=false; ui.removeCallbacks(tick);super.onStop();}
-    protected void onDestroy(){active=false;net.shutdownNow();paper.clear();render.shutdown();super.onDestroy();}
+    protected void onStop(){store.flush();active=false; ui.removeCallbacks(tick);super.onStop();}
+    protected void onDestroy(){active=false;ui.removeCallbacks(store.push);net.shutdown();paper.clear();render.shutdown();store.disk.shutdown();super.onDestroy();}
     final Runnable tick=this::poll;
 
     // Only contact a literal loopback address, without proxies, cookies or redirects.
@@ -98,7 +119,7 @@ public class Main extends Activity {
         String[] parts=code.split("-");
         URL url=new URL("http://127.0.0.1:"+parts[0]+path);
         HttpURLConnection c=(HttpURLConnection)url.openConnection(Proxy.NO_PROXY);
-        c.setInstanceFollowRedirects(false); c.setConnectTimeout(1500); c.setReadTimeout(6000);
+        c.setInstanceFollowRedirects(false); c.setConnectTimeout(1500); c.setReadTimeout(60000);
         c.setUseCaches(false);c.setRequestProperty("Authorization","Bearer "+parts[1]);
         try{
             if(body!=null){
@@ -115,7 +136,7 @@ public class Main extends Activity {
                 byte[] buf=new byte[32768];int n;long length=0;
                 while((n=in.read(buf))!=-1){
                     length+=n;
-                    if(length>(file==null?65536:536870912)) throw new IOException("Document too large");
+                    if(length>(file==null?64000000:536870912)) throw new IOException("Document too large");
                     out.write(buf,0,n);
                 }
             }
@@ -126,39 +147,72 @@ public class Main extends Activity {
         ui.removeCallbacks(tick);
         if(!active || busy || pair.isEmpty()) return;
         busy=true; final String code=pair, old=rev;
+        final int version=store.book.optInt("version",-1), gen=store.generation;
+        final String oldKey=store.key;
         net.execute(()->{
             try{
                 JSONObject s=new JSONObject(request(code,"/state",null,null));
                 String id=s.getString("rev");
+                String k=s.getString("key");
+                boolean changed=!id.isEmpty() && !id.equals(old);
+                boolean refresh=changed || (!id.isEmpty() && version!=s.optInt("version"));
+                JSONObject data=refresh?new JSONObject(request(code,"/book",null,null)):null;
+                JSONObject local=changed && !k.equals(oldKey)?Store.read(store.path(k,".json")):null;
                 Reader.Doc doc=null;
-                if(!id.isEmpty() && !id.equals(old)){
-                    File tmp=File.createTempFile("page",".pdf",getCacheDir());
-                    try{request(code,"/pdf/"+id,null,tmp);doc=new Reader.Doc(tmp);}
-                    finally{tmp.delete();}
+                if(changed){
+                    File tmp=File.createTempFile("attachment",".pdf",getFilesDir());
+                    try{
+                        request(code,"/pdf/"+id,null,tmp);
+                        doc=new Reader.Doc(tmp);
+                        File target=store.path(k,".pdf");
+                        if(target.exists() && !target.renameTo(store.path(k,".prev")))throw new IOException("Cannot retain previous PDF");
+                        if(!tmp.renameTo(target))throw new IOException("Cannot cache PDF");
+                    }finally{tmp.delete();}
                 }
                 Reader.Doc next=doc;
                 ui.post(()->{
                     if(code.equals(pair) && !isDestroyed()){
                         title.setText(s.optString("name"));
                         message(id.isEmpty()?"Waiting for compilation…":"");
-                        if(next!=null){rev=id;paper.install(next);}
+                        if(next!=null){
+                            rev=id;paper.install(next);
+                            store.install(k,s.optString("name"),data,local);
+                            desk.installed();
+                        }else if(data!=null && gen==store.generation && !store.sending)store.merge(data,false);
                         JSONObject j=s.optJSONObject("jump");
                         if(j!=null && !seen.equals(j.optString("id"))){
-                            seen=j.optString("id"); paper.jump(j);
+                            seen=j.optString("id");paper.jump(j);
                         }
                     }else if(next!=null) next.close();
                     again(350);
                 });
             }catch(Exception e){
                 ui.post(()->{
-                    if(code.equals(pair))message(e instanceof ConnectException?"Offline · restart with :LeafStart":"Cannot load PDF · "+e.getMessage());
+                    if(code.equals(pair) && !isDestroyed()){
+                        if(e instanceof ConnectException && paper.doc!=null){
+                            title.setText(store.fileName+" · offline");message("");
+                        }else message("Cannot load PDF · "+e.getMessage());
+                    }
                     again(1400);
                 });
             }
         });
     }
     void again(int delay){busy=false;if(active)ui.postDelayed(tick,delay);}
+    void action(JSONObject action,java.util.function.Consumer<JSONObject> callback){
+        final String code=pair;
+        if(code.isEmpty()){toast("Reconnect Neovim for source navigation");return;}
+        net.execute(()->{
+            try{
+                JSONObject result=new JSONObject(request(code,"/action",action.toString(),null));
+                ui.post(()->{if(code.equals(pair) && !isDestroyed()){
+                    if(result.has("message"))toast(result.optString("message"));else callback.accept(result);
+                }});
+            }catch(Exception e){ui.post(()->toast("Source unavailable"));}
+        });
+    }
     void inverse(int page,float x,float y){
+        if(pair.isEmpty()){toast("Offline · no active editor");return;}
         final String code=pair, id=rev;
         net.execute(()->{
             try{

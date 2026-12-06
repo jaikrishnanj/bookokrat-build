@@ -1,0 +1,204 @@
+"""Project review state. All coordinates are PDF points measured from top left."""
+import hashlib, json, os, re, tempfile, difflib, functools, fcntl
+from pathlib import Path
+from contextlib import contextmanager
+
+def digest(data):
+    return hashlib.sha256(data).hexdigest()
+
+def norm(s):
+    return ' '.join(s.split())
+
+class Review:
+    def __init__(self, project, master, sync, emit):
+        self.p, self.sync, self.emit = project, sync, emit
+        self.master = Path(master).resolve()
+        self.path = self.master.with_suffix('.leaf.json')
+        self.key = digest(os.fsencode(self.master))
+        self.items = {}
+        self.current = None
+        self.version = 0
+        self.hash = ''
+        self.last = None
+        self.index = []
+        self.frames = []
+        self.cache = {}
+
+    @contextmanager
+    def transaction(self):
+        # Serialize editors and reread the latest Git working copy before merging.
+        with self.p.lock, self.lock_dir():
+            if self.path.is_symlink(): raise ValueError('Unsafe review path')
+            old = self.path.read_bytes() if self.path.exists() else b''
+            data = json.loads(old) if old else {'format':'Leaf-1','items':{}}
+            if data.get('format') != 'Leaf-1' or not isinstance(data.get('items'),dict):
+                raise ValueError('Unrecognized sidecar; left untouched')
+            self.items = data['items']
+            yield
+            raw = (json.dumps(data,ensure_ascii=False,sort_keys=True,indent=1,allow_nan=False)+'\n').encode()
+            if raw != old and (self.items or old):
+                f = tempfile.NamedTemporaryFile(dir=self.path.parent,delete=False)
+                try:
+                    with f:
+                        f.write(raw); f.flush(); os.fsync(f.fileno())
+                    os.replace(f.name,self.path)
+                finally:
+                    Path(f.name).unlink(missing_ok=True)
+                self.version += 1
+
+    @contextmanager
+    def lock_dir(self):
+        fd=os.open(self.path.parent,os.O_RDONLY)
+        try:
+            fcntl.flock(fd,fcntl.LOCK_EX)
+            yield
+        finally: os.close(fd)
+
+    def lines(self,src):
+        if src not in self.cache:
+            self.cache[src]=src.read_text(errors='replace').splitlines()
+        return self.cache[src]
+
+    def scan(self):
+        self.index=[]; self.frames=[]; seen=set()
+        def visit(src):
+            if src in seen or len(seen)>=200: return
+            seen.add(src)
+            for n,line in enumerate(self.lines(src),1):
+                line=re.split(r'(?<!\\)%',line)[0]
+                for m in re.finditer(r'\\(?:input|include)\s*\{([^{}]+)\}',line):
+                    name=m[1]
+                    try: visit(self.p.source(name if Path(name).suffix else name+'.tex'))
+                    except (OSError,ValueError): pass
+                for m in re.finditer(r'\\(?:begin\{(theorem|thm|lemma|lem|proposition|prop|definition|defn|corollary|cor|example|proof|frame|remark|equation|align)\*?\}|(chapter|section|subsection|label)\*?)\s*(?:\[([^\]]*)\]|\{([^{}]*)\})?',line,re.I):
+                    kind=m[1] or m[2]
+                    title=m[3] or m[4] or line[m.end():].strip() or (self.lines(src)[n].strip() if n<len(self.lines(src)) else '')
+                    rel=str(src.relative_to(self.p.root))
+                    self.index.append(dict(file=rel,line=n,title=kind+' · '+title[:100],kind=kind))
+        try: visit(self.p.source(self.master))
+        except (ValueError,OSError): pass
+        nav=self.p.pdf.with_suffix('.nav')
+        if nav.is_file() and not nav.is_symlink():
+            self.frames=[[int(a),int(b)] for a,b in re.findall(r'\\beamer@framepages\s*\{(\d+)\}\s*\{(\d+)\}',nav.read_text(errors='replace'))]
+        aux=self.p.pdf.with_suffix('.aux')
+        if aux.is_file() and not aux.is_symlink():
+            labels={a:(b,c) for a,b,c in re.findall(r'\\newlabel\{([^}]+)\}\{\{([^{}]*)\}\{(\d+)\}',aux.read_text(errors='replace'))}
+            for e in self.index:
+                if e['kind']=='label' and e['title'][8:] in labels:
+                    num,page=labels[e['title'][8:]]
+                    e['title']+='  ('+num+')';e['printed']=page
+
+    @functools.lru_cache(maxsize=8192)
+    def position(self,src,n):
+        f=self.sync(self.p.root,'view','-i',f'{n}:0:{src}','-o',str(self.p.pdf))
+        return int(f['Page']),float(f['h']),float(f['v'])
+
+    def anchor(self,item):
+        try:
+            p=item['page'];x,y=item['pts'][:2]
+            f=self.sync(self.p.root,'edit','-o',f'{p}:{max(0,x)}:{max(0,y)}:{self.p.pdf}')
+            src=self.p.source(f['Input'])
+            n=int(f['Line']); lines=self.lines(src)
+            if not 1<=n<=len(lines) or not norm(lines[n-1]):return
+            page,h,v=self.position(src,n)
+            if page!=p:return
+            item['anchor']=dict(file=str(src.relative_to(self.p.root)),line=n,text=norm(lines[n-1]),
+                before=norm(lines[n-2]) if n>1 else '',after=norm(lines[n]) if n<len(lines) else '',
+                x=h,y=v)
+        except Exception: pass
+
+    def locate(self,a):
+        src=self.p.source(a['file'])
+        lines=self.lines(src)
+        target=a['text']
+        exact=[i for i,line in enumerate(lines) if norm(line)==target]
+        if len(exact)==1:return src,exact[0]+1
+        candidates=[]
+        for i in exact or range(len(lines)):
+            before=bool(a['before']) and i>0 and norm(lines[i-1])==a['before']
+            after=bool(a['after']) and i+1<len(lines) and norm(lines[i+1])==a['after']
+            if not (before or after):continue
+            if not exact and (len(target)<12 or difflib.SequenceMatcher(None,target,norm(lines[i])).ratio()<.82):continue
+            candidates.append((int(before)+int(after),i+1))
+        candidates.sort(reverse=True)
+        if candidates and (len(candidates)==1 or candidates[0][0]>candidates[1][0]):return src,candidates[0][1]
+        raise ValueError('Ambiguous or changed source')
+
+    def relocate(self,item):
+        if item.get("digest")==self.hash:
+            item.pop("orphan",None);return
+        if item.get("board"):
+            item["digest"]=self.hash;return
+        try:
+            a=item['anchor'];src,n=self.locate(a)
+            page,x,y=self.position(src,n)
+            if not item.get('board'):
+                pts=item['pts']
+                for i in range(0,len(pts),3):
+                    pts[i]=round(pts[i]+x-a['x'],3);pts[i+1]=round(pts[i+1]+y-a['y'],3)
+            a.update(line=n,x=x,y=y)
+            item.update(page=page,digest=self.hash,orphan=False)
+        except Exception:
+            item['orphan']=True
+
+    def refresh(self):
+        if self.last==self.p.rev:return
+        self.cache.clear(); self.position.cache_clear()
+        self.hash=digest(self.p.data or b'')
+        self.scan()
+        if self.p.data:
+            with self.transaction():
+                for item in self.items.values(): self.relocate(item)
+                self.p.check(self.p.rev)
+        self.last=self.p.rev
+        self.version+=1
+
+    def book(self,req=None):
+        with self.p.lock:
+            self.refresh()
+            if req is not None:
+                self.p.check(req['rev'])
+                if req['key']!=self.key:raise ValueError('Different project')
+                with self.transaction():
+                    for k,item in req['changes'].items():
+                        if not re.fullmatch('[a-zA-Z0-9_-]{1,80}',k):raise ValueError('Invalid ID')
+                        if item is None:self.items.pop(k,None);continue
+                        pts=item['pts']
+                        if len(pts)<3 or len(pts)%3 or any(not isinstance(x,(int,float)) or abs(x)>1e6 for x in pts):raise ValueError('Invalid stroke')
+                        if item.get('digest')!=self.hash:self.relocate(item)
+                        elif not item.get("anchor") and not item.get("orphan") and not item.get("board"): self.anchor(item)
+                        self.items[k]=item
+                    self.p.check(req['rev'])
+            return dict(key=self.key,digest=self.hash,items=self.items,index=self.index,frames=self.frames,version=self.version)
+
+    def edit(self,item):
+        a=item.get('anchor')
+        if not a or item.get('orphan'):raise ValueError('Unmatched note; reattach in Leaf')
+        src=self.p.source(a['file'])
+        self.emit(event='edit',path=str(src),line=a['line'])
+    def action(self,r):
+        with self.p.lock:
+            self.refresh()
+            cmd=r['cmd']
+            if cmd=='position':
+                e=self.index[int(r['index'])]
+                page,x,y=self.position(self.p.source(e['file']),e['line'])
+                return dict(page=page,x=x,y=y)
+            items=sorted(((k,v) for k,v in self.items.items() if v.get('kind')=='Note' and not v.get('done')),key=lambda kv:(kv[1]['page'],kv[1]['pts'][1]))
+            if cmd=='list':
+                self.emit(event='corrections',items=[dict(id=k,title=('? ' if v.get('orphan') else '')+str(v['page'])+' · '+v['text']) for k,v in items])
+            elif cmd in ('next','prev','select'):
+                ids=[k for k,v in items if not v.get('orphan') and v.get('anchor')]
+                if cmd=='select':key=r['id']
+                else:
+                    if not ids:raise ValueError('No open matched corrections')
+                    step=1 if cmd=='next' else -1
+                    key=ids[(ids.index(self.current)+step)%len(ids)] if self.current in ids else ids[0 if step==1 else -1]
+                self.edit(self.items[key]);self.current=key
+            elif cmd=='resolve':
+                with self.transaction():
+                    if self.current not in self.items:raise ValueError('Select a correction first')
+                    self.items[self.current]['done']=True
+                self.emit(event='info',message='Correction resolved')
+            return dict(ok=True)
+

@@ -30,7 +30,9 @@ jobs:
           curl -fLsS https://github.com/neovim/neovim/releases/download/v0.11.5/nvim-linux-x86_64.tar.gz | tar xz
           echo "$PWD/nvim-linux-x86_64/bin" >> "$GITHUB_PATH"
       - name: Test Neovim and SyncTeX
-        run: /usr/bin/python3 tests/check.py
+        run: |
+          /usr/bin/python3 tests/check.py
+          /usr/bin/python3 tests/reflow.py
       - name: Boot emulator and test rendering, inverse search and live reload
         run: |
           sudo chmod 666 /dev/kvm

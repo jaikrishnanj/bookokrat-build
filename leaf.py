@@ -1,6 +1,7 @@
 """Leaf: one stdio child per Neovim, one loopback viewer per child."""
 import json, os, secrets, shutil, subprocess, sys, threading
 from pathlib import Path
+from review import Review
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 out = threading.Lock()
@@ -103,12 +104,19 @@ class Handler(BaseHTTPRequestHandler):
         if self.command == 'GET' and self.path == '/state':
             p.update()
             with p.lock:
-                obj = dict(name=p.pdf.name, rev=p.rev or '', jump=p.jump)
+                obj = dict(name=p.pdf.name, rev=p.rev or '', jump=p.jump,key=review.key,version=review.version)
             return self.reply(200,obj)
         if self.command == 'GET' and self.path.startswith('/pdf/'):
             with p.lock:
                 data = p.data if p.rev and self.path == '/pdf/'+p.rev else None
             return self.reply(200,data) if data else self.reply(409,{})
+        if self.command=='GET' and self.path=='/book':
+            return self.reply(200,review.book())
+        if self.command=='POST' and self.path in ('/book','/action'):
+            size=int(self.headers.get('Content-Length','0'))
+            if not 0<size<=32000000:raise ValueError('Request too large')
+            r=json.loads(self.rfile.read(size))
+            return self.reply(200,review.book(r) if self.path=='/book' else review.action(r))
         if self.command == 'POST' and self.path == '/inverse':
             size = int(self.headers.get('Content-Length','0'))
             if not 0 < size <= 1024: raise ValueError('Invalid request')
@@ -127,6 +135,7 @@ if __name__ == '__main__':
         sys.exit('Missing synctex. Install the TeX Live binaries in Termux.')
     project = Project(*sys.argv[1:3])
     project.update(True)
+    review=Review(project,sys.argv[3] if len(sys.argv)>3 else project.pdf.with_suffix('.tex'),sync,emit)
     token = secrets.token_hex(16)
     http = ThreadingHTTPServer(('127.0.0.1',0),Handler)
     threading.Thread(target=http.serve_forever,daemon=True).start()
@@ -138,4 +147,5 @@ if __name__ == '__main__':
                 project.forward(r['path'],r['line'])
                 emit(event='view')
             elif r['cmd'] == 'stop': break
+            else: review.action(r)
         except Exception as e: emit(event='error',message=str(e))
