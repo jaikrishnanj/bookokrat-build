@@ -108,8 +108,8 @@ public class Main extends Activity {
         poll();
     }
     void toast(String s){ Toast.makeText(this,s,Toast.LENGTH_SHORT).show(); }
-    void message(String s){status.setText(s);status.setVisibility(s.isEmpty()?View.GONE:View.VISIBLE);}
-    protected void onStart(){super.onStart();active=true;poll();}
+    void message(String s){status.setText(s);status.setVisibility(s.isEmpty() || paper.slides?View.GONE:View.VISIBLE);}
+    protected void onStart(){super.onStart();active=true;store.flush();poll();}
     protected void onStop(){store.flush();active=false; ui.removeCallbacks(tick);super.onStop();}
     protected void onDestroy(){active=false;ui.removeCallbacks(store.push);net.shutdown();paper.clear();render.shutdown();store.disk.shutdown();super.onDestroy();}
     final Runnable tick=this::poll;
@@ -165,7 +165,11 @@ public class Main extends Activity {
                         request(code,"/pdf/"+id,null,tmp);
                         doc=new Reader.Doc(tmp);
                         File target=store.path(k,".pdf");
-                        if(target.exists() && !target.renameTo(store.path(k,".prev")))throw new IOException("Cannot retain previous PDF");
+                        if(target.exists()){
+                            JSONObject prior=local==null?Store.read(store.path(k,".json")):local;
+                            JSONObject pb=prior.optJSONObject("book");
+                            if((pb==null || !pb.optString("digest").equals(data.optString("digest"))) && !target.renameTo(store.path(k,".prev")))throw new IOException("Cannot retain previous PDF");
+                        }
                         if(!tmp.renameTo(target))throw new IOException("Cannot cache PDF");
                     }finally{tmp.delete();}
                 }

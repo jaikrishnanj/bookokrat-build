@@ -34,7 +34,7 @@ final class Desk {
         a.stage.addView(clock,new FrameLayout.LayoutParams(-2,a.dp(32),Gravity.RIGHT|Gravity.TOP));
         bar();
     }
-    void installed(){closeSplit();r.blank=0;bar();}
+    void installed(){closeSplit();r.blank=0;ink.chosen="";bar();}
     void button(String label,Runnable f){
         TextView t=a.label(label,15,0xfff1fff9);t.setGravity(Gravity.CENTER);
         t.setOnClickListener(v->f.run());tools.addView(t,-2,-1);
@@ -91,6 +91,9 @@ final class Desk {
             }
             add.accept("Go to page",()->a.input("Page number","",s->{try{ink.board="";r.go(Integer.parseInt(s));}catch(Exception e){a.toast("Enter a number");}}));
             add.accept(ink.finger?"Stylus only · fingers navigate":"Allow finger drawing",()->{ink.finger=!ink.finger;a.toast(ink.finger?"Finger ink on":"Stylus only");});
+            add.accept("Writing feedback",()->choose("Pen motor · if exposed by Android",new String[]{"System default","Fine pulses","Coarse pulses"},i->{
+                ink.texture=i;ink.pulseWarning=false;a.getSharedPreferences("leaf",0).edit().putInt("texture",i).apply();
+            }));
             add.accept(ink.scratch?"Disable scratch-out":"Enable scratch-out",()->ink.scratch=!ink.scratch);
             add.accept(ink.showDone?"Hide resolved notes":"Show resolved notes",()->{ink.showDone=!ink.showDone;r.invalidate();});
         }
@@ -109,6 +112,7 @@ final class Desk {
     }
     void present(){
         if(r.doc==null)return;int page=r.currentPage();closeSplit();ink.board="";r.slides=!r.slides;
+        r.fling.forceFinished(true);
         a.bar.setVisibility(r.slides?View.GONE:View.VISIBLE);a.status.setVisibility(View.GONE);
         a.getWindow().getDecorView().setSystemUiVisibility(r.slides?5894:0);
         if(Build.VERSION.SDK_INT>=30){
@@ -127,7 +131,10 @@ final class Desk {
         clock.setText(String.format(Locale.ROOT,"%02d:%02d",sec/60,sec%60));a.ui.postDelayed(pulse,1000);
     }
     void clearTemp(){ink.remember();ink.temp.clear();r.invalidate();}
-    void whiteboard(){ink.board=ink.board.isEmpty()?"white:"+ink.frame(r.currentPage()):"";r.invalidate();}
+    void whiteboard(){
+        int page=r.currentPage();r.slide=page-1;
+        ink.board=ink.board.isEmpty()?"white:"+ink.frame(page):"";r.blank=0;r.invalidate();
+    }
     void blank(int mode){r.blank=r.blank==mode?0:mode;r.invalidate();}
     boolean back(){
         if(scroll.getVisibility()==0){toggle();return true;}
@@ -165,7 +172,10 @@ final class Desk {
             names.add((lost?"?  ":j.optBoolean("done")?"✓  ":"○  ")+j.optInt("page")+"    "+j.optString("text",j.optString("kind")));keys.add(e.getKey());
         }
         if(keys.isEmpty()){a.toast("Select Note in the pen menu, then touch a line.");return;}
-        choose("Corrections  /  ? unmatched",names.toArray(new String[0]),i->review(keys.get(i)));
+        AlertDialog panel=new AlertDialog.Builder(a).setTitle("Corrections  /  ? unmatched")
+            .setItems(names.toArray(new String[0]),(d,i)->review(keys.get(i))).setNegativeButton("Close",null).create();
+        panel.show();Window w=panel.getWindow();w.setGravity(Gravity.RIGHT|Gravity.CENTER_VERTICAL);
+        w.setLayout(Math.min(a.dp(420),a.stage.getWidth()),-1);
     }
     void review(String id){
         JSONObject j=ink.items.get(id);if(j==null)return;
@@ -188,7 +198,7 @@ final class Desk {
             String k=ink.chosen;ink.chosen="";if(!ink.items.containsKey(k))return;
             JSONObject old=ink.all(),j=copy(ink.items.get(k));ink.remember();
             put(j,"page",i+1);put(j,"pts",Ink.translate(j.optJSONArray("pts"),px-x(j),py-y(j)));
-            j.remove("anchor");j.remove("orphan");put(j,"digest",a.store.digest());ink.items.put(k,j);ink.changed(old);return;
+            j.remove("anchor");j.remove("rendered");j.remove("orphan");put(j,"digest",a.store.digest());ink.items.put(k,j);ink.changed(old);return;
         }
         for(Map.Entry<String,JSONObject> e:ink.items.entrySet()){
             JSONObject j=e.getValue();
@@ -317,6 +327,11 @@ final class Desk {
     }
     void export(android.net.Uri uri){
         Reader.Doc d=r.doc;JSONObject snapshot=Ink.copy(ink.all());boolean margin=r.margin;
+        for(Iterator<String> it=snapshot.keys();it.hasNext();){
+            JSONObject j=snapshot.optJSONObject(it.next());int index=j.optInt("page")-1;
+            if(index>=0 && index<d.n && j.optString("board").isEmpty() && bounds(j.optJSONArray("pts")).right>d.w[index])margin=true;
+        }
+        final boolean includeMargin=margin;
         JSONArray ranges=a.store.book.optJSONArray("frames");
         a.toast("Preparing annotated copy…");
         a.render.execute(()->{
@@ -325,7 +340,7 @@ final class Desk {
                 int num=0;
                 for(int i=0;i<d.n;i++)try(PdfRenderer.Page page=d.pdf.openPage(i)){
                     int w=d.w[i],h=d.h[i];
-                    PdfDocument.Page dest=out.startPage(new PdfDocument.PageInfo.Builder(w+(margin?180:0),h,++num).create());
+                    PdfDocument.Page dest=out.startPage(new PdfDocument.PageInfo.Builder(w+(includeMargin?180:0),h,++num).create());
                     Canvas c=dest.getCanvas();c.drawColor(Color.WHITE);
                     Bitmap b=bitmap(page,Math.min(2000,(int)Math.sqrt(5000000d*w/h)));
                     c.drawBitmap(b,null,new Rect(0,0,w,h),new Paint(Paint.FILTER_BITMAP_FLAG));

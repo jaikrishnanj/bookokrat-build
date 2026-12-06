@@ -1,5 +1,6 @@
 """Project review state. All coordinates are PDF points measured from top left."""
 import hashlib, json, os, re, tempfile, difflib, functools, fcntl
+import shutil, subprocess, xml.etree.ElementTree as ET
 from pathlib import Path
 from contextlib import contextmanager
 
@@ -23,6 +24,7 @@ class Review:
         self.index = []
         self.frames = []
         self.cache = {}
+        self.rendered=None
 
     @contextmanager
     def transaction(self):
@@ -93,7 +95,29 @@ class Review:
         f=self.sync(self.p.root,'view','-i',f'{n}:0:{src}','-o',str(self.p.pdf))
         return int(f['Page']),float(f['h']),float(f['v'])
 
+    def text_map(self):
+        if self.rendered is not None:return self.rendered
+        self.rendered={}
+        if not shutil.which('pdftotext'):return self.rendered
+        try:
+            xml=subprocess.run(['pdftotext','-bbox-layout',str(self.p.pdf),'-'],check=True,timeout=12,
+                               stdout=subprocess.PIPE,stderr=subprocess.DEVNULL).stdout
+            for page,el in enumerate(ET.fromstring(xml).findall('.//{*}page'),1):
+                for line in el.findall('.//{*}line'):
+                    phrase=norm(' '.join(w.text or '' for w in line.findall('{*}word')))
+                    if len(phrase)>=12:
+                        self.rendered.setdefault(phrase,[]).append((page,float(line.get('xMin')),float(line.get('yMin'))))
+        except Exception:self.rendered={}
+        return self.rendered
+
     def anchor(self,item):
+        p=item['page'];x,y=item['pts'][:2]
+        near=[(abs(y-b),txt,a,b) for txt,loc in self.text_map().items()
+              for pg,a,b in loc if pg==p and abs(y-b)<26]
+        if near:
+            _,txt,u,v=min(near)
+            item['rendered']=dict(text=txt,x=u,y=v)
+
         try:
             p=item['page'];x,y=item['pts'][:2]
             f=self.sync(self.p.root,'edit','-o',f'{p}:{max(0,x)}:{max(0,y)}:{self.p.pdf}')
@@ -129,6 +153,17 @@ class Review:
             item.pop("orphan",None);return
         if item.get("board"):
             item["digest"]=self.hash;return
+        rendered=item.get('rendered',{})
+        matches=self.text_map().get(rendered.get('text'),[]) if rendered else []
+        if len(matches)==1:
+            page,x,y=matches[0]
+            pts=item['pts']
+            for i in range(0,len(pts),3):
+                pts[i]=round(pts[i]+x-rendered['x'],3);pts[i+1]=round(pts[i+1]+y-rendered['y'],3)
+            item.update(page=page,digest=self.hash,orphan=False)
+            item.pop('anchor',None)
+            self.anchor(item)
+            return
         try:
             a=item['anchor'];src,n=self.locate(a)
             page,x,y=self.position(src,n)
@@ -143,7 +178,7 @@ class Review:
 
     def refresh(self):
         if self.last==self.p.rev:return
-        self.cache.clear(); self.position.cache_clear()
+        self.cache.clear(); self.position.cache_clear(); self.rendered=None
         self.hash=digest(self.p.data or b'')
         self.scan()
         if self.p.data:

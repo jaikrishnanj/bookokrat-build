@@ -270,7 +270,7 @@ final class Reader extends View {
         box=new RectF(x,y,x+(float)j.optDouble("w"),y+(float)j.optDouble("h"));
         dy=pageY(i)+box.centerY()*scales[i]-getHeight()*.38f;
         dx=zoom<=1?0:(box.centerX()-doc.ink[i].centerX())*scales[i];clamp();
-        expiry=SystemClock.uptimeMillis()+2600;invalidate();postInvalidateDelayed(2650);
+        expiry=0;invalidate();
     }
     void load(int i,int pixels){
         if(!loading.add(i))return;
@@ -320,6 +320,9 @@ final class Reader extends View {
             c.save();c.translate(x,py);c.scale(s,s);
             if(!secondary)ink.draw(c,i+1,"");
             c.restore();
+            if(mark==i && b!=null && expiry==0){
+                expiry=SystemClock.uptimeMillis()+3500;postInvalidateDelayed(3550);
+            }
             if(mark==i && SystemClock.uptimeMillis()<expiry){
                 paint.setColor(0x65ffbf23);
                 c.drawRect(x+box.left*s-3,py+box.top*s-3,x+box.right*s+3,py+box.bottom*s+3,paint);

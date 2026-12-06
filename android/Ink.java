@@ -10,6 +10,24 @@ final class Ink {
     final Main a;
     final Reader r;
     String tool="Pen", board="", chosen="";
+    int texture;
+    long lastPulse;
+    boolean pulseWarning;
+    void texture(MotionEvent e,int index){
+        if(texture==0 || e.getToolType(index)!=MotionEvent.TOOL_TYPE_STYLUS ||
+            !(active.equals("Pencil") || active.equals("Pen") || active.equals("Fountain")))return;
+        if(e.getEventTime()-lastPulse<(texture==1?65:38))return;
+        lastPulse=e.getEventTime();
+        try{
+            InputDevice device=e.getDevice();
+            Vibrator motor=device==null?null:device.getVibrator();
+            if(motor!=null && motor.hasVibrator()){
+                motor.vibrate(VibrationEffect.createOneShot(texture==1?4:7,texture==1?35:78));
+                return;
+            }
+        }catch(Exception ignored){}
+        if(!pulseWarning){a.toast("Pen motor unavailable · using system feedback");pulseWarning=true;}
+    }
     boolean finger=false, permanent=false, scratch=true, showDone=false;
     int color=0xff1756bb;
     float size=1.6f;
@@ -25,7 +43,7 @@ final class Ink {
     boolean moving;
     long laserEnd,blockUntil;
     String active;
-    Ink(Main app,Reader reader){a=app;r=reader;}
+    Ink(Main app,Reader reader){a=app;r=reader;texture=a.getSharedPreferences("leaf",0).getInt("texture",0);}
     static JSONObject obj(Object... args){
         JSONObject j=new JSONObject();
         try{for(int i=0;i<args.length;i+=2)j.put((String)args[i],args[i+1]);}catch(Exception e){throw new IllegalArgumentException(e);}
@@ -47,7 +65,12 @@ final class Ink {
         if(reset){undo.clear();redo.clear();selected.clear();temp.clear();live=null;pointer=-1;board="";}
         r.invalidate();
     }
-    void remember(){undo.push(snapshot());while(undo.size()>30)undo.removeLast();redo.clear();}
+    void remember(){
+        String shot=snapshot();undo.push(shot);int used=0;
+        for(String s:undo)used+=s.length();
+        while(undo.size()>1 && (used>6000000 || undo.size()>30))used-=undo.removeLast().length();
+        redo.clear();
+    }
     String snapshot(){return obj("items",all(),"temp",new JSONArray(temp)).toString();}
     void history(boolean back){
         ArrayDeque<String> from=back?undo:redo,to=back?redo:undo;
@@ -204,7 +227,7 @@ final class Ink {
         boolean hit=false;
         for(String k:new ArrayList<>(items.keySet())){
             JSONObject j=items.get(k);
-            if(!visible(j,page,board) || j.optString("kind").equals("Board") || (scratchOnly && j.optString("kind").equals("Note")))continue;
+            if((r.slides && !permanent) || !visible(j,page,board) || j.optString("kind").equals("Board") || (scratchOnly && j.optString("kind").equals("Note")))continue;
             List<JSONObject> pieces=cut(j,partial);
             if(pieces!=null){hit=true;items.remove(k);for(JSONObject part:pieces)items.put(uid(),part);}
         }
@@ -230,7 +253,7 @@ final class Ink {
         if(pointer<0){
             if(!down)return SystemClock.uptimeMillis()<blockUntil;
             int t=e.getToolType(i);boolean stylus=t==2 || t==4;
-            if(!stylus && SystemClock.uptimeMillis()<blockUntil)return true;
+            if(!stylus && (SystemClock.uptimeMillis()<blockUntil || (t==1 && e.getTouchMajor(i)>a.dp(38))))return true;
             if(!stylus && (!finger || (e.getMetaState()&KeyEvent.META_CTRL_ON)!=0))return false;
             if(tool.equals("Hand") && t!=4)return false;
             r.fling.forceFinished(true);
@@ -252,6 +275,7 @@ final class Ink {
         }
         int idx=e.findPointerIndex(pointer);if(idx<0)return true;
         if(e.getToolType(idx)==2 || e.getToolType(idx)==4)blockUntil=SystemClock.uptimeMillis()+180;
+        if(act==MotionEvent.ACTION_MOVE)texture(e,idx);
         for(int h=0;h<e.getHistorySize();h++)point(e.getHistoricalX(idx,h),e.getHistoricalY(idx,h),e.getHistoricalPressure(idx,h));
         point(e.getX(idx),e.getY(idx),e.getPressure(idx));
         if(up && e.getPointerId(i)==pointer){
@@ -275,15 +299,25 @@ final class Ink {
             }
             a.toast(selected.size()+" selected · drag a selected mark");return;
         }
+        if(active.equals("Pen") || active.equals("Fountain") || active.equals("Pencil")){
+            int end=pts.length()-3;float x=n(pts,end),y=n(pts,end+1);
+            double len=Math.hypot(x-startX,y-startY);
+            if(len>48 && end>=9){
+                JSONArray segment=new JSONArray();add(segment,startX,startY,1);add(segment,x,y,1);
+                boolean straight=true;
+                for(int i=3;i<end;i+=3)if(distance(n(pts,i),n(pts,i+1),segment)>Math.min(2.2,len*.015)){straight=false;break;}
+                if(straight){put(j,"kind","Line");put(j,"pts",segment);}
+            }
+        }
         JSONObject old=all();remember();
         if(moving){
             for(String k:selected){
                 JSONObject v=items.get(k);if(v==null)continue;
-                JSONObject m=copy(v);put(m,"pts",translate(v.optJSONArray("pts"),mx,my));m.remove("anchor");items.put(k,m);
+                JSONObject m=copy(v);put(m,"pts",translate(v.optJSONArray("pts"),mx,my));m.remove("anchor");m.remove("rendered");items.put(k,m);
             }moving=false;
         }else if(active.contains("Eraser"))erase(active.startsWith("Partial"),false);
         else if(!(scribble() && erase(false,true))){
-            if(r.slides && !permanent)temp.add(j);else items.put(uid(),j);
+            if(r.slides && (!permanent || board.startsWith("white:")))temp.add(j);else items.put(uid(),j);
         }
         changed(old);
     }

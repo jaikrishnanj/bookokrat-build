@@ -84,7 +84,7 @@ final class Store {
                 Reader.Doc d=new Reader.Doc(path(k,".pdf"));
                 a.ui.post(()->{
                     if(!a.pair.isEmpty() || a.isDestroyed()){d.close();return;}
-                    a.paper.clear();a.paper.install(d);
+                    a.paper.clear();a.paper.install(d);a.desk.installed();
                     install(k,local.optString("name"),data,local);remote="";
                     a.title.setText(fileName+" · offline");a.message("");
                 });

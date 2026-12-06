@@ -15,12 +15,17 @@ with tempfile.TemporaryDirectory() as td:
     build()
     def book():return Review(p,main,sync,lambda **v:events.append(v))
     r=book()
+    (root/'main.nav').write_text(r'\headcommand {\beamer@framepages {1}{2}}')
     d=r.book()
+    assert d['frames']==[[1,2]],d['frames']
+    assert any('second page' in e['title'] for e in d['index'])
+    print('PASS: Beamer frame grouping and included-file outline')
     p.forward(ch,5)
     x,y=p.jump['x']+100,p.jump['y']+5
     v=dict(kind='Note',text='Check proof',page=2,pts=[x,y,1],digest=d['digest'])
     r.book(dict(key=r.key,rev=p.rev,changes={'a':v}))
     assert v['anchor']['line']==5,v
+    if shutil.which('pdftotext'):assert 'Double-tap' in v['rendered']['text'],v
     main.write_text(main.read_text().replace('\\input','Inserted.\\newpage\n\\input'))
     ch.write_text('% extra line\n'+ch.read_text())
     build()

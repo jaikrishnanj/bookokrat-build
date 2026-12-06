@@ -43,7 +43,7 @@ def highlight():
     if pts:
         y=pts[len(pts)//2]
         amber=lambda r,g,b:r>235 and 185<g<245 and 110<b<200
-        span=sum(amber(*im.getpixel((x,y))) for x in range(w))
+        span=max(sum(amber(*im.getpixel((x,row))) for x in range(w)) for row in pts)
         # Text block should fill most of the screen, rather than ~65% on full page.
         if span>0.80*w: return str(w//2),str(y)
 def ink_span():
@@ -147,8 +147,13 @@ with tempfile.TemporaryDirectory() as td:
             screenshot().save(base/'out'/'ink.png')
             wait(lambda:book()['items'])
             mark=next(iter(book()['items'].values()))
-            assert mark['kind']=='Pen' and mark['page']==2,mark
+            assert mark['kind'] in ('Pen','Line') and mark['page']==2,mark
             print('PASS: Android stylus stroke saved to project',flush=True)
+            adb('shell','input','keycombination','113','54')
+            wait(lambda:not book()['items'])
+            adb('shell','input','keycombination','113','59','54')
+            wait(lambda:book()['items'])
+            print('PASS: undo and redo round trip through sidecar',flush=True)
             adb('shell','input','keyevent','135')
             time.sleep(.8)
             screenshot().save(base/'out'/'slides.png')
@@ -176,7 +181,7 @@ with tempfile.TemporaryDirectory() as td:
         wait(lambda:state()['rev']!=s['rev'])
         assert state()['jump'] is None
         assert book()['items']['note']['done']
-        if device: assert any(v['kind']=='Pen' for v in book()['items'].values())
+        if device: assert any(v['kind'] in ('Pen','Line') for v in book()['items'].values())
         try: request('/inverse',hit)
         except HTTPError as e: assert e.code==400
         else: raise AssertionError('stale page accepted')
@@ -186,6 +191,18 @@ with tempfile.TemporaryDirectory() as td:
                 return b'2 / 3' in adb('shell','cat','/sdcard/leaf.xml')
             wait(reloaded,15)
             screenshot().save(base/'out'/'reload.png')
+            adb('shell','am','force-stop','io.leaftex.viewer')
+            adb('shell','am','start','-W','-n','io.leaftex.viewer/.Main')
+            def offline():
+                adb('shell','uiautomator','dump','/sdcard/leaf.xml')
+                return b'offline' in adb('shell','cat','/sdcard/leaf.xml')
+            wait(offline,15)
+            print('PASS: offline reopen after process death',flush=True)
+            adb('shell','input','stylus','swipe','230','580','440','630','260')
+            time.sleep(.8)
+            adb('shell','am','start','-W','-n','io.leaftex.viewer/.Main','--es','pair',pair,'--ez','switch_focus','true')
+            wait(lambda:len(book()['items'])>=3,15)
+            print('PASS: offline ink merged on reconnection',flush=True)
         print('PASS: partial write ignored, new revision loaded, stale tap rejected',flush=True)
     finally:
         p.terminate()

@@ -1,5 +1,6 @@
 # Leaf · Android PDF preview for Neovim in Termux
 
+See [REVIEW.md](REVIEW.md) for annotation, presentation, export and offline instructions.
 Install the signed Leaf.apk on Android 9 or newer. Run the following in Termux Launcher with a working LaTeX installation. This assumes the companion archive is in Downloads.
 
 ```sh
@@ -33,7 +34,7 @@ Opening a TeX buffer automatically starts Leaf once per project detected by VimT
 
 Automatic focus switching is enabled by default. Set `vim.g.leaf_focus = 0` before starting Leaf to keep both apps in place. If Android blocks an activity launch, switch manually; the search results are still available.
 
-The local mapping takes precedence in TeX buffers during use. Set `vim.g.leaf_map = 0` before starting to keep your own mappings. Set `vim.g.leaf_manual = 1` for manual pairing. A pairing code is private to that running editor session. The helper listens on loopback only and sends inverse search events over the plugin's private child-process pipe. There is no exposed Neovim RPC server. Only the active PDF is transferred, not your source tree. The Android app uses a private temporary PDF, removed after opening. No storage permission is needed by Leaf.
+The local mapping takes precedence in TeX buffers during use. Set `vim.g.leaf_map = 0` before starting to keep your own mappings. Set `vim.g.leaf_manual = 1` for manual pairing. A pairing code is private to that running editor session. The helper listens on loopback only and sends inverse search events over the plugin's private child-process pipe. There is no exposed Neovim RPC server. Only the active PDF, review data, anchor snippets and outline are transferred to the paired app. Leaf caches the current and previous build in private app storage for offline reading and comparison. No storage permission is needed by Leaf.
 
 ## Scope
 
