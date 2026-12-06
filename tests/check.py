@@ -35,12 +35,17 @@ def screenshot():
     import io
     from PIL import Image
     return Image.open(io.BytesIO(adb('exec-out','screencap','-p'))).convert('RGB')
-def highlight():
+def highlight(cropped=True):
     im=screenshot()
     im.save(base/'out'/'viewer.png')
     w,h=im.size
     pts=[y for y in range(h//8,h) if (lambda r,g,b:r>235 and 185<g<245 and 110<b<200)(*im.getpixel((w//2,y)))]
-    if pts: return str(w//2), str(pts[len(pts)//2])
+    if pts:
+        y=pts[len(pts)//2]
+        amber=lambda r,g,b:r>235 and 185<g<245 and 110<b<200
+        span=sum(amber(*im.getpixel((x,y))) for x in range(w))
+        # Text block should fill most of the screen, rather than ~65% on full page.
+        if (span>0.80*w if cropped else 0.45*w<span<0.75*w): return str(w//2),str(y)
 with tempfile.TemporaryDirectory() as td:
     root=Path(td)/'paper with spaces'
     root.mkdir()
@@ -52,11 +57,12 @@ with tempfile.TemporaryDirectory() as td:
     am.chmod(0o700)
     env=dict(os.environ,PATH=td+':'+os.environ['PATH'])
     p=sp.Popen(['nvim','--headless','-u','NONE','-i','NONE','--embed',
-        'main.tex','-c','filetype on','-c','set ft=tex','-c','source '+str(base/'leaf.lua'),'-c','LeafStart'],env=env,stdin=sp.PIPE,stdout=sp.PIPE,bufsize=0)
+        'main.tex','-c','filetype on','-c','set ft=tex','-c','source '+str(base/'leaf.lua')],env=env,stdin=sp.PIPE,stdout=sp.PIPE,bufsize=0)
     unpacker=msgpack.Unpacker(p.stdout,raw=False,read_size=1)
     expr("1")
     try:
         wait(lambda:Path('pair').exists())
+        print('PASS: opening main.tex starts Leaf automatically',flush=True)
         pair=Path('pair').read_text().strip()
         port,token=pair.split('-')
         try: request('/state',key='bad')
@@ -81,7 +87,7 @@ with tempfile.TemporaryDirectory() as td:
             adb('reverse','tcp:'+port,'tcp:'+port)
             adb('shell','am','start','-W','-n','io.leaftex.viewer/.Main','--es','pair',pair,'--ez','switch_focus','true')
             x,y=wait(highlight,25)
-            print('PASS: visible PDF highlight at',x,y,flush=True)
+            print('PASS: cropped PDF fits text width; visible highlight at',x,y,flush=True)
             adb('shell',f'input tap {x} {y}; sleep 0.09; input tap {x} {y}')
             time.sleep(.4)
             screenshot().save(base/'out'/'after-tap.png')
@@ -105,6 +111,24 @@ with tempfile.TemporaryDirectory() as td:
                            if 'mResumedActivity' in line or 'topResumedActivity' in line)
             wait(viewer_focused,15)
             print('PASS: forward search foregrounded viewer again',flush=True)
+            # Long-press the count to restore the complete page.
+            time.sleep(.5)
+            w,h=screenshot().size
+            adb('shell','uiautomator','dump','/sdcard/leaf.xml')
+            import re
+            xml=adb('shell','cat','/sdcard/leaf.xml').decode()
+            node=re.search(r'text="2 / 2"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"',xml)
+            assert node,xml
+            l,t,r,b=map(int,node.groups())
+            cx,cy=str((l+r)//2),str((t+b)//2)
+            adb('shell','input','swipe',cx,cy,cx,cy,'800')
+            command('LeafView')
+            wait(lambda:highlight(False),10)
+            print('PASS: full page zoom restores margins',flush=True)
+            adb('shell','input','tap',cx,cy)
+            command('LeafView')
+            wait(highlight,10)
+            print('PASS: tap page counter restores cropped fit',flush=True)
         previous=Path('main.pdf').read_bytes()
         Path('main.pdf').write_bytes(previous[:300])
         assert state()['rev']==s['rev'] and state()['rev']==s['rev']

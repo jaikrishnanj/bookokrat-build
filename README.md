@@ -15,19 +15,21 @@ Allow shared storage access if prompted; it is only used here to extract the dow
 
 ## First run
 
-1. In the demo's main.tex, run `:LeafWatch`. This starts latexmk in continuous PDF mode, then displays the compiled document in Leaf. Keep Neovim running. Use full-screen apps or Android split screen.
+1. Opening the demo's main.tex automatically starts Leaf. Run `:LeafWatch` if you need compilation. This starts latexmk in continuous PDF mode, then displays the compiled document in Leaf. Keep Neovim running. Use full-screen apps or Android split screen.
 2. Double-tap the sentence on page two that says “Double-tap this sentence…” to return to chapter.tex, line 5. Leaf brings Termux Launcher forward after a successful inverse search.
 3. In Neovim, run `:LeafView` on that same line. Leaf comes to the foreground and the second page should appear with an amber highlight. Edit the sentence and save; Leaf reloads while preserving zoom and position.
 
-If you already compile with VimTeX or another watcher, use `:LeafStart` **instead of** :LeafWatch. Compile with `-synctex=1`, keeping the .synctex.gz beside the PDF. Use `:LeafStart build/main.pdf` from the main source buffer to override the path. To stop VimTeX from opening another viewer automatically, set `vim.g.vimtex_view_automatic = 0` before loading VimTeX. Start VimTeX continuous compilation with `:VimtexCompile`.
+If you already compile with VimTeX or another watcher, Leaf starts automatically; do not run :LeafWatch as well. Compile with `-synctex=1`, keeping the .synctex.gz beside the PDF. Use `:LeafStart build/main.pdf` from the main source buffer to override the path. To stop VimTeX from opening another viewer automatically, set `vim.g.vimtex_view_automatic = 0` before loading VimTeX. Start VimTeX continuous compilation with `:VimtexCompile`.
 
 | Action | Control |
 |---|---|
 | Forward search | `:LeafView` or local leader then `lv` (normally `\lv`) after starting |
 | Inverse search | Double-tap or Ctrl-click text |
-| Scroll or zoom | Swipe, wheel, pinch or Ctrl-wheel; tap page count to fit width |
+| Scroll or zoom | Swipe, wheel, pinch or Ctrl-wheel; tap page count to fit cropped text width; long-press for full page width |
 | Reconnect | `:LeafOpen`; if Android blocks launching, open Leaf yourself, tap Leaf and paste the `:LeafPair` code |
 | End session | `:LeafStop` or close the launching Neovim |
+
+Opening a TeX buffer automatically starts Leaf once per project detected by VimTeX (otherwise once per Neovim session). Set `vim.g.leaf_auto = 0` to disable this or `vim.g.leaf_auto_open = 0` to start the connection silently. The viewer defaults to cropped content fit to width; pinch inward or Ctrl-wheel down to restore margins, or long-press the page count.
 
 Automatic focus switching is enabled by default. Set `vim.g.leaf_focus = 0` before starting Leaf to keep both apps in place. If Android blocks an activity launch, switch manually; the search results are still available.
 

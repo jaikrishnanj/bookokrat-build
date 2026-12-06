@@ -4,10 +4,12 @@ vim.g.loaded_leaf = true
 local dir = vim.fn.fnamemodify(debug.getinfo(1, 'S').source:sub(2), ':p:h')
 local job, session, pending, lastwin
 local watcher, master
+local automatic, stopped, opened, activePdf
 local function note(s) vim.notify('Leaf: '..s) end
 local function send(t) vim.fn.chansend(job, vim.json.encode(t)..'\n') end
 local function open()
   if not session then return note('Run :LeafStart first') end
+  opened=true
   local code = session.port..'-'..session.token
   if vim.g.leaf_manual == 1 or vim.fn.executable('am') == 0 then
     return note('Pair in Leaf: '..code)
@@ -25,9 +27,9 @@ end
 local function receive(e)
   if e.event == 'ready' then
     session=e
-    if pending then send(pending); pending=nil; if vim.g.leaf_focus == 0 then open() end else open() end
+    if pending then send(pending); pending=nil; if vim.g.leaf_focus == 0 then open() end elseif not automatic or vim.g.leaf_auto_open ~= 0 then open() end
   elseif e.event == 'view' then
-    if vim.g.leaf_focus ~= 0 then open() end
+    if vim.g.leaf_focus ~= 0 or not opened then open() end
   elseif e.event == 'error' then note(e.message)
   elseif e.event == 'edit' then
     local buf=vim.fn.bufadd(e.path)
@@ -61,10 +63,10 @@ local function bind(buf)
     vim.keymap.set('n','<localleader>lv','<Cmd>LeafView<CR>',{buffer=buf,desc='Leaf forward search'})
   end
 end
-local function start(arg,forward)
+local function resolve(arg)
   local v={}
   if vim.fn.exists('b:vimtex.tex')==1 then v.tex=vim.fn.eval('b:vimtex.tex') end
-  master=v.tex or vim.api.nvim_buf_get_name(0)
+  local source=v.tex or vim.api.nvim_buf_get_name(0)
   local root=vim.fn.fnamemodify(v.tex or vim.api.nvim_buf_get_name(0),':p:h')
   local pdf
   if arg ~= '' then
@@ -83,7 +85,12 @@ local function start(arg,forward)
     pdf=pdf or vim.fn.fnamemodify(v.tex or vim.api.nvim_buf_get_name(0),':p:r')..'.pdf'
   end
   if vim.g.leaf_root then root=vim.fn.fnamemodify(vim.g.leaf_root,':p') end
+  return source,root,pdf
+end
+local function start(arg,forward,auto)
+  local source,root,pdf=resolve(arg)
   stop()
+  stopped=false;automatic=auto;opened=false;master=source;activePdf=pdf
   lastwin=vim.api.nvim_get_current_win()
   if vim.fn.executable('python')==0 then return note('Run pkg install python') end
   local tail=''
@@ -104,9 +111,26 @@ local function start(arg,forward)
   for _,b in ipairs(vim.api.nvim_list_bufs()) do bind(b) end
   if forward then view() end
 end
-vim.api.nvim_create_autocmd({'FileType','BufEnter'},{callback=function(e)
-  if job then vim.schedule(function() if job then bind(e.buf) end end) end
+local function autostart(buf)
+  vim.schedule(function()
+    if not vim.api.nvim_buf_is_valid(buf) or buf~=vim.api.nvim_get_current_buf() then return end
+    if vim.bo[buf].buftype~='' or not vim.bo[buf].filetype:match('tex$')
+        or vim.api.nvim_buf_get_name(buf)=='' then return end
+    bind(buf)
+    if not job and not stopped and vim.g.leaf_auto ~= 0 and vim.fn.executable('synctex')==1 then
+      start('',false,true)
+    elseif job and automatic and not watcher and vim.fn.exists('b:vimtex.tex')==1 then
+      local source,_,pdf=resolve('')
+      if source~=master or pdf~=activePdf then start('',false,true) end
+    end
+  end)
+end
+vim.api.nvim_create_autocmd({'FileType','BufEnter','VimEnter'},{callback=function(e) autostart(e.buf) end})
+vim.api.nvim_create_autocmd('User',{pattern='VimtexEventInitPost',callback=function()
+  autostart(vim.api.nvim_get_current_buf())
 end})
+-- Also handle a plugin loaded after the initial FileType/BufEnter events.
+autostart(vim.api.nvim_get_current_buf())
 vim.api.nvim_create_user_command('LeafStart',function(a) start(a.args,false) end,{nargs='?',complete='file'})
 vim.api.nvim_create_user_command('LeafView',function() if job then view() else start('',true) end end,{})
 vim.api.nvim_create_user_command('LeafWatch',function()
@@ -125,5 +149,5 @@ vim.api.nvim_create_user_command('LeafOpen',open,{})
 vim.api.nvim_create_user_command('LeafPair',function()
   if session then note(session.port..'-'..session.token) else note('Run :LeafStart first') end
 end,{})
-vim.api.nvim_create_user_command('LeafStop',stop,{})
+vim.api.nvim_create_user_command('LeafStop',function() stopped=true;stop() end,{})
 vim.api.nvim_create_autocmd('VimLeavePre',{callback=stop})

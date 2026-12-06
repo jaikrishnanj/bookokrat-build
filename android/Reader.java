@@ -15,6 +15,7 @@ final class Reader extends View {
         final PdfRenderer pdf;
         final int n;
         final int[] w,h;
+        final RectF[] ink;
         volatile boolean retired;
         Doc(File f) throws IOException {
             ParcelFileDescriptor fd=ParcelFileDescriptor.open(f,ParcelFileDescriptor.MODE_READ_ONLY);
@@ -22,12 +23,41 @@ final class Reader extends View {
             try{
                 n=pdf.getPageCount();
                 if(n<1 || n>30000) throw new IOException("Unexpected page count");
-                w=new int[n];h=new int[n];
+                w=new int[n];h=new int[n];ink=new RectF[n];
                 for(int i=0;i<n;i++) try(PdfRenderer.Page page=pdf.openPage(i)){
                     w[i]=page.getWidth(); h[i]=page.getHeight();
                     if(w[i]<=0 || h[i]<=0) throw new IOException("Bad page size");
+                    ink[i]=measure(page,w[i],h[i]);
                 }
             }catch(Exception e){close();throw e;}
+        }
+        // Sample the actual rendered ink, including figures, rules and page numbers.
+        static RectF measure(PdfRenderer.Page p,int w,int h){
+            int bw=Math.max(1,Math.round(320f*w/Math.max(w,h)));
+            int bh=Math.max(1,Math.round(320f*h/Math.max(w,h)));
+            Bitmap b=Bitmap.createBitmap(bw,bh,Bitmap.Config.ARGB_8888);
+            try{
+                b.eraseColor(Color.WHITE);
+                p.render(b,null,null,PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY);
+                int[] pixels=new int[bw*bh]; b.getPixels(pixels,0,bw,0,0,bw,bh);
+                int l=bw,r=-1,t=bh,bot=-1;
+                for(int y=0;y<bh;y++)for(int x=0;x<bw;x++){
+                    int c=pixels[y*bw+x];
+                    if(Math.min(Color.red(c),Math.min(Color.green(c),Color.blue(c)))<225){
+                        l=Math.min(l,x);r=Math.max(r,x);t=Math.min(t,y);bot=Math.max(bot,y);
+                    }
+                }
+                if(r<l)return new RectF(0,0,w,h);
+                float left=Math.max(0,l*(float)w/bw-10),right=Math.min(w,(r+1)*(float)w/bw+10);
+                float upper=Math.max(0,t*(float)h/bh-12),lower=Math.min(h,(bot+1)*(float)h/bh+12);
+                // Avoid excessively magnifying a nearly empty page.
+                float extra=Math.max(0,(w*.55f-(right-left))/2);
+                left=Math.max(0,left-extra);right=Math.min(w,right+extra);
+                if(right-left<w*.55f){left=Math.max(0,Math.min(left,w*.45f));right=left+w*.55f;}
+                extra=Math.max(0,(h*.35f-(lower-upper))/2);
+                upper=Math.max(0,upper-extra);lower=Math.min(h,lower+extra);
+                return new RectF(left,upper,right,lower);
+            }finally{b.recycle();}
         }
         void close(){pdf.close();}
     }
@@ -42,8 +72,8 @@ final class Reader extends View {
     };
     final Set<Integer> loading=new HashSet<>();
     Doc doc;
-    float[] top;
-    float zoom=1,dx,dy,width,gap;
+    float[] top, scales, upper, lower;
+    float zoom=1,dx,dy,gap;
     int current=-1,mark=-1;
     RectF box;
     long expiry;
@@ -66,7 +96,7 @@ final class Reader extends View {
             }
             public boolean onFling(MotionEvent e,MotionEvent b,float x,float y){
                 if(!multi && doc!=null){
-                    fling.fling((int)dx,(int)dy,(int)-x,(int)-y,0,(int)maxX(),0,(int)maxY());
+                    fling.fling((int)dx,(int)dy,(int)-x,(int)-y,-(int)maxX(),(int)maxX(),0,(int)maxY());
                     postInvalidateOnAnimation();
                 }return true;
             }
@@ -93,33 +123,54 @@ final class Reader extends View {
         int i=Arrays.binarySearch(top,y);
         return Math.min(doc.n-1,Math.max(0,i<0?-i-2:i));
     }
-    float height(int i){return width*doc.h[i]/doc.w[i];}
+    float height(int i){return scales[i]*(lower[i]-upper[i]);}
+    float pageWidth(int i){return scales[i]*doc.w[i];}
+    float left(int i){
+        float w=pageWidth(i), vw=getWidth();
+        float center=vw/2-doc.ink[i].centerX()*scales[i];
+        return Math.max(vw-w,Math.min(0,center-dx));
+    }
+    float pageY(int i){return top[i]-upper[i]*scales[i];}
     void layoutPages(){
-        width=Math.max(1,getWidth())*zoom;
-        top=new float[doc.n+1];
-        for(int i=0;i<doc.n;i++)top[i+1]=top[i]+height(i)+gap;
+        float vw=Math.max(1,getWidth());
+        top=new float[doc.n+1];scales=new float[doc.n];upper=new float[doc.n];lower=new float[doc.n];
+        float crop=Math.max(0,Math.min(1,(zoom-.45f)/.55f));
+        for(int i=0;i<doc.n;i++){
+            RectF r=doc.ink[i];
+            scales[i]=zoom>=1 ? vw/r.width()*zoom : vw/(doc.w[i]+crop*(r.width()-doc.w[i]));
+            upper[i]=r.top*crop;
+            lower[i]=doc.h[i]+crop*(r.bottom-doc.h[i]);
+            top[i+1]=top[i]+height(i)+gap;
+        }
     }
     void install(Doc d){
         int i=doc==null?0:index(dy);
-        float fraction=doc==null?0:(dy-top[i])/height(i);
-        if(doc==null){zoom=1;dx=0;}
+        float point=doc==null?0:upper[i]+(dy-top[i])/scales[i];
+        boolean fresh=doc==null;
+        if(fresh){zoom=1;dx=0;}
         clear();doc=d;layoutPages();i=Math.min(i,d.n-1);
-        dy=top[i]+fraction*height(i);clamp();invalidate();
+        dy=fresh?0:top[i]+(point-upper[i])*scales[i];clamp();invalidate();
     }
     void scale(float z,float x,float y){
         if(doc==null)return;
         int i=index(dy+y);
-        float frac=(dy+y-top[i])/height(i), horiz=(dx+x)/width;
-        zoom=Math.max(1,Math.min(5,z));layoutPages();
-        dx=horiz*width-x;dy=top[i]+frac*height(i)-y;clamp();invalidate();
+        float px=(x-left(i))/scales[i], py=(dy+y-pageY(i))/scales[i];
+        zoom=Math.max(.45f,Math.min(5,z));layoutPages();
+        dy=pageY(i)+py*scales[i]-y;
+        dx=getWidth()/2f-doc.ink[i].centerX()*scales[i]-(x-px*scales[i]);clamp();invalidate();
     }
-    void fit(){scale(1,0,0);}
+    void fit(){resetZoom(1);}
+    void full(){resetZoom(.45f);}
+    void resetZoom(float z){scale(z,getWidth()/2f,getHeight()*.4f);dx=0;invalidate();}
     protected void onSizeChanged(int w,int h,int ow,int oh){
         if(doc!=null){fling.forceFinished(true);scale(zoom,0,0);}
     }
-    float maxX(){return Math.max(0,width-getWidth());}
+    float maxX(){
+        int i=index(dy+getHeight()*.4f);
+        return Math.max(0,pageWidth(i)-getWidth());
+    }
     float maxY(){return Math.max(0,top[doc.n]-getHeight());}
-    void clamp(){dx=Math.max(0,Math.min(dx,maxX()));dy=Math.max(0,Math.min(dy,maxY()));}
+    void clamp(){dy=Math.max(0,Math.min(dy,maxY()));float m=maxX();dx=Math.max(-m,Math.min(dx,m));}
     public void computeScroll(){
         if(doc!=null && fling.computeScrollOffset()){
             dx=fling.getCurrX();dy=fling.getCurrY();clamp();postInvalidateOnAnimation();
@@ -149,7 +200,7 @@ final class Reader extends View {
         if(doc==null)return;
         float y=e.getY()+dy;int i=index(y);
         if(y>=top[i] && y<=top[i]+height(i))
-            app.inverse(i+1,(e.getX()+dx)*doc.w[i]/width,(y-top[i])*doc.h[i]/height(i));
+            app.inverse(i+1,(e.getX()-left(i))/scales[i],(y-pageY(i))/scales[i]);
     }
     void jump(JSONObject j){
         if(doc==null)return;
@@ -158,8 +209,8 @@ final class Reader extends View {
         fling.forceFinished(true);mark=i;
         float x=(float)j.optDouble("x"),y=(float)j.optDouble("y");
         box=new RectF(x,y,x+(float)j.optDouble("w"),y+(float)j.optDouble("h"));
-        dy=top[i]+box.centerY()*height(i)/doc.h[i]-getHeight()*.38f;
-        dx=box.centerX()*width/doc.w[i]-getWidth()/2f;clamp();
+        dy=pageY(i)+box.centerY()*scales[i]-getHeight()*.38f;
+        dx=zoom<=1?0:(box.centerX()-doc.ink[i].centerX())*scales[i];clamp();
         expiry=SystemClock.uptimeMillis()+2600;invalidate();postInvalidateDelayed(2650);
     }
     void load(int i,int pixels){
@@ -183,18 +234,20 @@ final class Reader extends View {
         if(center!=current){current=center;app.count.setText((current+1)+" / "+doc.n);}
         for(int i=first;i<doc.n && top[i]<dy+getHeight();i++){
             float y=top[i]-dy;
-            RectF r=new RectF(-dx,y,width-dx,y+height(i));
+            float x=left(i),s=scales[i],py=pageY(i)-dy;
+            RectF r=new RectF(x,py,x+pageWidth(i),py+doc.h[i]*s);
+            c.save();c.clipRect(0,y,getWidth(),y+height(i));
             paint.setColor(Color.WHITE);c.drawRect(r,paint);
             Bitmap b=cache.get(i);
             int cap=(int)Math.sqrt(Math.min(5000000,cache.maxSize()/16)*(double)doc.w[i]/doc.h[i]);
-            int px=Math.max(1,Math.min(Math.min(4096,cap),(int)(Math.ceil(width/256)*256)));
+            int px=Math.max(1,Math.min(Math.min(4096,cap),(int)(Math.ceil(pageWidth(i)/256)*256)));
             if(b==null || b.getWidth()<px)load(i,px);
             if(b!=null)c.drawBitmap(b,null,r,paint);
             if(mark==i && SystemClock.uptimeMillis()<expiry){
-                float s=width/doc.w[i],t=height(i)/doc.h[i];
                 paint.setColor(0x65ffbf23);
-                c.drawRect(box.left*s-dx-3,y+box.top*t-3,box.right*s-dx+3,y+box.bottom*t+3,paint);
+                c.drawRect(x+box.left*s-3,py+box.top*s-3,x+box.right*s+3,py+box.bottom*s+3,paint);
             }
+            c.restore();
         }
     }
 }

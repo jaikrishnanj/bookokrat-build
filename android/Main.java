@@ -46,6 +46,7 @@ public class Main extends Activity {
         status.setBackgroundColor(0xffdbefde); root.addView(status,-1,dp(38));
         paper=new Reader(this);root.addView(paper,new LinearLayout.LayoutParams(-1,0,1));
         count.setOnClickListener(v->paper.fit());
+        count.setOnLongClickListener(v->{paper.full();return true;});
         title.setOnClickListener(v->pairDialog());
         setContentView(root);
         configure(getIntent());

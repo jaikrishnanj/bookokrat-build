@@ -13,4 +13,4 @@ echo "Installed Leaf in $config. Restart Neovim."
 for tool in nvim python synctex latexmk pdflatex; do
   if ! command -v "$tool" >/dev/null; then echo "Missing $tool"; fi
 done
-echo 'In main.tex use :LeafWatch, or :LeafStart with your existing compiler.'
+echo 'Leaf starts automatically when you open a TeX file. Use :LeafWatch only if you need compilation.'
