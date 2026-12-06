@@ -1,0 +1,104 @@
+"""Run from project root; set DEVICE=1 for an attached adb emulator."""
+import msgpack, json, os, shutil, subprocess as sp, tempfile, time, urllib.request as http
+from pathlib import Path
+from urllib.error import HTTPError
+
+base=Path.cwd()
+device=os.environ.get('DEVICE')=='1'
+def run(*a): return sp.check_output(a,stderr=sp.STDOUT)
+def adb(*a): return run('adb',*a)
+def wait(fn,timeout=12):
+    end=time.monotonic()+timeout
+    while time.monotonic()<end:
+        result=fn()
+        if result: return result
+        time.sleep(.12)
+    raise RuntimeError("Timeout: "+repr(fn))
+def compile_tex():
+    run('pdflatex','-interaction=nonstopmode','-halt-on-error','-synctex=1','main.tex')
+def expr(s):
+    p.stdin.write(msgpack.packb([0,1,'nvim_eval',[s]]))
+    p.stdin.flush()
+    while True:
+        rsp=next(unpacker)
+        if rsp[0]==1:
+            assert rsp[2] is None,rsp
+            return str(rsp[3]).strip()
+def command(s): expr('execute('+json.dumps(s)+')')
+def request(path,data=None,key=None):
+    req=http.Request('http://127.0.0.1:'+port+path,headers={'Authorization':'Bearer '+(key or token)},
+                     data=None if data is None else json.dumps(data).encode())
+    with http.build_opener(http.ProxyHandler({})).open(req,timeout=5) as f:
+        return f.read() if path.startswith('/pdf/') else json.load(f)
+def state(): return request('/state')
+def screenshot():
+    import io
+    from PIL import Image
+    return Image.open(io.BytesIO(adb('exec-out','screencap','-p'))).convert('RGB')
+def highlight():
+    im=screenshot()
+    im.save(base/'out'/'viewer.png')
+    w,h=im.size
+    pts=[y for y in range(h//8,h) if (lambda r,g,b:r>235 and 185<g<245 and 110<b<200)(*im.getpixel((w//2,y)))]
+    if pts: return str(w//2), str(pts[len(pts)//2])
+with tempfile.TemporaryDirectory() as td:
+    root=Path(td)/'paper with spaces'
+    root.mkdir()
+    for f in (base/'demo').glob('*.tex'): shutil.copy(f,root)
+    os.chdir(root)
+    compile_tex()
+    am=Path(td)/'am'
+    am.write_text('#!/bin/sh\nfor last do :; done\necho "$last" > pair\n')
+    am.chmod(0o700)
+    env=dict(os.environ,PATH=td+':'+os.environ['PATH'])
+    p=sp.Popen(['nvim','--headless','-u','NONE','-i','NONE','--embed',
+        'main.tex','-c','filetype on','-c','set ft=tex','-c','source '+str(base/'leaf.lua'),'-c','LeafStart'],env=env,stdin=sp.PIPE,stdout=sp.PIPE,bufsize=0)
+    unpacker=msgpack.Unpacker(p.stdout,raw=False,read_size=1)
+    expr("1")
+    try:
+        wait(lambda:Path('pair').exists())
+        pair=Path('pair').read_text().strip()
+        port,token=pair.split('-')
+        try: request('/state',key='bad')
+        except HTTPError as e: assert e.code==403
+        else: raise AssertionError('bad token accepted')
+        s=state()
+        assert request('/pdf/'+s['rev'])==Path('main.pdf').read_bytes()
+        command('edit chapter.tex | set ft=tex | 5')
+        command('LeafView')
+        j=wait(lambda:state()['jump'])
+        assert j['page']==2,j
+        print('PASS: authenticated PDF, forward search to page 2',flush=True)
+        command('edit main.tex')
+        hit=dict(rev=s['rev'],page=2,x=j['x']+j['w']/2,y=j['y']+j['h']/2)
+        if device:
+            adb('install','-r',str(base/'out'/'Leaf.apk'))
+            adb('reverse','tcp:'+port,'tcp:'+port)
+            adb('shell','am','start','-W','-n','io.leaftex.viewer/.Main','--es','pair',pair)
+            x,y=wait(highlight,25)
+            print('PASS: visible PDF highlight at',x,y,flush=True)
+            adb('shell',f'input tap {x} {y}; input tap {x} {y}')
+        else: request('/inverse',hit)
+        wait(lambda:expr('expand("%:t")')=='chapter.tex')
+        assert expr('line(".")')=='5'
+        print('PASS: inverse to chapter.tex:5 in the original Neovim',flush=True)
+        previous=Path('main.pdf').read_bytes()
+        Path('main.pdf').write_bytes(previous[:300])
+        assert state()['rev']==s['rev'] and state()['rev']==s['rev']
+        with open('chapter.tex','a') as f: f.write('\n\\newpage A third page.\n')
+        compile_tex()
+        wait(lambda:state()['rev']!=s['rev'])
+        assert state()['jump'] is None
+        try: request('/inverse',hit)
+        except HTTPError as e: assert e.code==400
+        else: raise AssertionError('stale page accepted')
+        if device:
+            def reloaded():
+                adb('shell','uiautomator','dump','/sdcard/leaf.xml')
+                return b'2 / 3' in adb('shell','cat','/sdcard/leaf.xml')
+            wait(reloaded,15)
+            screenshot().save(base/'out'/'reload.png')
+        print('PASS: partial write ignored, new revision loaded, stale tap rejected',flush=True)
+    finally:
+        p.terminate()
+        p.wait(timeout=5)
