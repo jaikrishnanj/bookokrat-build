@@ -14,6 +14,9 @@ jobs:
           persist-credentials: false
       - name: Build and verify APK
         run: |
+          export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$PATH"
+          echo "$ANDROID_HOME/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
           sdkmanager "platforms;android-35" "build-tools;35.0.0" >/dev/null
           bash build.sh
       - uses: actions/upload-artifact@v4
@@ -35,7 +38,7 @@ jobs:
           image="system-images;android-35;google_apis;x86_64"
           sdkmanager "emulator" "$image" >/dev/null
           echo no | avdmanager create avd -n leaf -k "$image" --force
-          emulator -avd leaf -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 3072 >out/emulator.log 2>&1 &
+          emulator -avd leaf -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader -memory 3072 >out/emulator.log 2>&1 &
           timeout 240 adb wait-for-device
           for i in {1..90}; do
             if adb shell getprop sys.boot_completed | grep -q 1; then break; fi
@@ -49,6 +52,7 @@ jobs:
           DEVICE=1 /usr/bin/python3 tests/check.py
       - if: always()
         run: |
+          mkdir -p out
           timeout 10 adb logcat -d -s AndroidRuntime:E > out/crash.log || true
           tail -40 out/emulator.log || true
           cat out/crash.log
