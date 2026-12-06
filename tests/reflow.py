@@ -38,3 +38,23 @@ with tempfile.TemporaryDirectory() as td:
     assert r.book()['items']['a']['orphan']
     assert json.loads((root/'main.leaf.json').read_text())['items']['a']['text']=='Check proof'
     print('PASS: sidecar survives restart, page 2 → 3, line 5 → 6, rewrite retained as unmatched')
+    # Real PDF round trip: rendered anchor -> SyncTeX -> rendered anchor.
+    ch.write_text(ch.read_text().replace('Replacement text.', 'Double-tap this sentence to jump back to line five.'))
+    build()
+    r=book()
+    p.forward(ch,6)
+    x,y=p.jump['x']+100,p.jump['y']+5
+    original=[x,y,.5,x+2.31,y+8.17,.7]
+    stroke=dict(kind='Pen',page=3,pts=original[:],digest=r.book()['digest'])
+    r.book(dict(key=r.key,rev=p.rev,changes={'pen':stroke}))
+    saved=ch.read_text()
+    for cycle in range(3):
+        ch.write_text(saved.replace('3cm','3.4cm').replace('this sentence to jump','this sentence to hop'))
+        build()
+        moved=book().book()['items']['pen']
+        assert not moved.get('orphan') and moved['pts'][1]>y+10,moved
+        ch.write_text(saved)
+        build()
+        restored=book().book()['items']['pen']
+        assert restored['pts']==original,(restored['pts'],original)
+    print('PASS: exact ink coordinates after three edit/revert cycles')

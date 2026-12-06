@@ -153,27 +153,45 @@ class Review:
             item.pop("orphan",None);return
         if item.get("board"):
             item["digest"]=self.hash;return
-        rendered=item.get('rendered',{})
+        # Keep a fixed reference for each coordinate system. Switching from
+        # rendered text to SyncTeX and back must not apply the same move twice.
+        pts=item['pts']
+        def signature():
+            return digest(json.dumps([item['page'],list(map(float,pts))],separators=(',',':')).encode())
+        base=item.get('geometry',{})
+        if not base or base.get('last')!=signature():
+            base=dict(points=pts[:],page=item['page'])
+            for name in ('anchor','rendered'):
+                if item.get(name):base[name]=item[name].copy()
+            item['geometry']=base
+        def place(page,x,y,ref):
+            dx=x-ref['x'];dy=y-ref['y']
+            for i in range(0,len(pts),3):
+                pts[i]=base['points'][i]+dx
+                pts[i+1]=base['points'][i+1]+dy
+            item.update(page=page,digest=self.hash,orphan=False)
+            base['last']=signature()
+        rendered=base.get('rendered',{})
         matches=self.text_map().get(rendered.get('text'),[]) if rendered else []
         if len(matches)==1:
             page,x,y=matches[0]
-            pts=item['pts']
-            for i in range(0,len(pts),3):
-                pts[i]=round(pts[i]+x-rendered['x'],3);pts[i+1]=round(pts[i+1]+y-rendered['y'],3)
-            item.update(page=page,digest=self.hash,orphan=False)
+            place(page,x,y,rendered)
             item.pop('anchor',None)
+            item.pop('rendered',None)
             self.anchor(item)
+            if 'anchor' not in base and item.get('anchor'):
+                a=item['anchor'].copy()
+                a.update(x=a['x']-(x-rendered['x']),y=a['y']-(y-rendered['y']))
+                base['anchor']=a
             return
         try:
-            a=item['anchor'];src,n=self.locate(a)
+            ref=base['anchor']
+            src,n=self.locate(ref)
             page,x,y=self.position(src,n)
-            if not item.get('board'):
-                pts=item['pts']
-                for i in range(0,len(pts),3):
-                    pts[i]=round(pts[i]+x-a['x'],3);pts[i+1]=round(pts[i+1]+y-a['y'],3)
-            a.update(line=n,x=x,y=y)
-            item.update(page=page,digest=self.hash,orphan=False)
-        except Exception:
+            place(page,x,y,ref)
+            item['anchor']=dict(ref,line=n,x=x,y=y)
+            item.pop('rendered',None)
+        except (KeyError,ValueError,RuntimeError,OSError,subprocess.SubprocessError):
             item['orphan']=True
 
     def refresh(self):
@@ -200,6 +218,8 @@ class Review:
                         if item is None:self.items.pop(k,None);continue
                         pts=item['pts']
                         if len(pts)<3 or len(pts)%3 or any(not isinstance(x,(int,float)) or abs(x)>1e6 for x in pts):raise ValueError('Invalid stroke')
+                        if not item.get('anchor') and not item.get('rendered') and not item.get('orphan'):
+                            item.pop('geometry',None)
                         if item.get('digest')!=self.hash:self.relocate(item)
                         elif not item.get("anchor") and not item.get("orphan") and not item.get("board"): self.anchor(item)
                         self.items[k]=item
