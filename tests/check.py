@@ -161,6 +161,29 @@ with tempfile.TemporaryDirectory() as td:
             adb('shell','input','keycombination','113','59','54')
             wait(lambda:book()['items'])
             print('PASS: undo and redo round trip through sidecar',flush=True)
+            def tap(label):
+                import xml.etree.ElementTree as ET
+                adb('shell','uiautomator','dump','/sdcard/leaf.xml')
+                xml=ET.fromstring(adb('shell','cat','/sdcard/leaf.xml'))
+                for node in xml.iter('node'):
+                    if label.lower() in (node.get('text','').lower(),node.get('content-desc','').lower()):
+                        l,t,r,b=map(int,re.findall(r'\d+',node.get('bounds')))
+                        adb('shell','input','tap',str((l+r)//2),str((t+b)//2))
+                        return
+                raise AssertionError(label)
+            tap('Laser')
+            adb('shell','input','stylus','swipe','150','780','910','780','1250')
+            glow=screenshot()
+            glow.save(base/'out'/'laser.png')
+            def lit(im,x):
+                return any(red>180 and red-green>35 for red,green,blue in (im.getpixel((x,y)) for y in range(767,794)))
+            assert all(lit(glow,x) for x in (190,540,860))
+            time.sleep(2.3)
+            faded=screenshot()
+            assert not any(lit(faded,x) for x in (190,540,860))
+            assert len(book()['items'])==1
+            print('PASS: full laser path fades without saving ink',flush=True)
+            tap('Pen')
             adb('shell','input','keyevent','135')
             time.sleep(.8)
             screenshot().save(base/'out'/'slides.png')
@@ -213,6 +236,21 @@ with tempfile.TemporaryDirectory() as td:
             adb('shell','am','start','-W','-n','io.leaftex.viewer/.Main','--es','pair',pair,'--ez','switch_focus','true')
             wait(lambda:len(book()['items'])>=3,15)
             print('PASS: offline ink merged on reconnection',flush=True)
+            baseline=set(book()['items'])
+            tap('Leaf')
+            tap('Insert scratch page here')
+            wait(lambda:len(book()['items'])==len(baseline)+1)
+            adb('shell','input','stylus','swipe','340','900','610','980','320')
+            wait(lambda:len(book()['items'])==len(baseline)+2)
+            tap('Leaf')
+            tap('Delete scratch page')
+            tap('Delete')
+            wait(lambda:set(book()['items'])==baseline)
+            adb('shell','input','keycombination','113','54')
+            wait(lambda:len(book()['items'])==len(baseline)+2)
+            adb('shell','input','keycombination','113','59','54')
+            wait(lambda:set(book()['items'])==baseline)
+            print('PASS: scratch deletion, undo and redo preserve PDF marks',flush=True)
         print('PASS: partial write ignored, new revision loaded, stale tap rejected',flush=True)
     finally:
         p.terminate()

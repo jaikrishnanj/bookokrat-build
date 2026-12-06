@@ -290,6 +290,7 @@ final class Reader extends View {
     protected void onDraw(Canvas c){
         if(doc==null)return;
         if(canvasMode()){
+            if(!secondary && current!=slide){current=slide;app.count.setText((slide+1)+" / "+doc.n);}
             c.drawColor(blank==2?Color.WHITE:Color.BLACK);if(blank!=0)return;
             int i=slide;float x=originX(i),y=originY(i),s=factor(i);
             boolean sheet=!board().isEmpty();

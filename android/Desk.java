@@ -2,6 +2,7 @@ package io.leaftex.viewer;
 import android.app.*;
 import android.content.*;
 import android.graphics.*;
+import android.graphics.drawable.*;
 import android.graphics.pdf.*;
 import android.os.*;
 import android.view.*;
@@ -19,7 +20,7 @@ final class Desk {
     final View curtain;
     Reader second;
     long began;boolean timer;
-    int gravity=Gravity.BOTTOM|Gravity.CENTER_HORIZONTAL;
+
     final String[] pens={"Hand","Pen","Fountain","Pencil","Highlighter","Line","Arrow","Laser","Eraser","Partial Eraser","Lasso","Note"};
     final int[] colors={0xff17201f,0xff1756bb,0xffb92e26,0xff127453,0xff753da9,0xffd46216,0xffffcf21,0xffffffff};
     Desk(Main app){
@@ -27,10 +28,15 @@ final class Desk {
         handle=a.label("✎",24,Color.WHITE);handle.setGravity(Gravity.CENTER);handle.setBackgroundColor(0xcc124b40);
         handle.setContentDescription("Ink tools");handle.setOnClickListener(v->toggle());handle.setOnLongClickListener(v->{menu();return true;});
         FrameLayout.LayoutParams tab=new FrameLayout.LayoutParams(a.dp(48),a.dp(46),Gravity.RIGHT|Gravity.BOTTOM);
-        tab.setMargins(0,0,a.dp(10),a.dp(14));a.stage.addView(handle,tab);
-        tools=new LinearLayout(a);tools.setBackgroundColor(0xff123f38);
-        scroll=new HorizontalScrollView(a);scroll.addView(tools);scroll.setVisibility(View.GONE);
-        FrameLayout.LayoutParams lp=new FrameLayout.LayoutParams(-2,a.dp(46),gravity);lp.setMargins(a.dp(8),a.dp(8),a.dp(8),a.dp(8));a.stage.addView(scroll,lp);
+        tab.gravity=Gravity.RIGHT|Gravity.TOP;tab.setMargins(0,a.dp(6),a.dp(6),0);
+        a.stage.addView(handle,tab);handle.setVisibility(View.GONE);
+        tools=new LinearLayout(a);scroll=new HorizontalScrollView(a);scroll.addView(tools);
+        scroll.setHorizontalScrollBarEnabled(false);
+        a.bar.addView(scroll,2,new LinearLayout.LayoutParams(0,-1,1));
+        a.bar.addOnLayoutChangeListener((v,l,t,right,b,ol,ot,or,ob)->{
+            int visibility=right-l<a.dp(580)?View.GONE:View.VISIBLE;
+            if(a.title.getVisibility()!=visibility)a.title.setVisibility(visibility);
+        });
         clock=a.label("",14,Color.WHITE);clock.setBackgroundColor(0x99000000);clock.setVisibility(View.GONE);
         a.stage.addView(clock,new FrameLayout.LayoutParams(-2,a.dp(32),Gravity.RIGHT|Gravity.TOP));
         curtain=new View(a);curtain.setVisibility(View.GONE);curtain.setOnClickListener(v->blank(0));
@@ -38,24 +44,48 @@ final class Desk {
         bar();
     }
     void installed(){closeSplit();blank(0);ink.chosen="";bar();}
-    void button(String label,Runnable f){
-        TextView t=a.label(label,15,0xfff1fff9);t.setGravity(Gravity.CENTER);
-        t.setOnClickListener(v->f.run());tools.addView(t,-2,-1);
+    void icon(String label,String name,boolean selected,Runnable f){
+        ImageButton v=new ImageButton(a);
+        int id=a.getResources().getIdentifier("ink_"+name,"drawable",a.getPackageName());
+        v.setImageResource(id);v.setContentDescription(label);v.setTooltipText(label);
+        v.setPadding(0,0,0,0);
+        GradientDrawable bg=new GradientDrawable();bg.setCornerRadius(a.dp(11));
+        bg.setColor(selected?0xffb9efd6:Color.TRANSPARENT);
+        if(selected)v.setColorFilter(0xff103f36);
+        if(name.equals("colour")){
+            v.setColorFilter(ink.color);bg.setColor(0xff738e87);
+        }
+        v.setBackground(new RippleDrawable(android.content.res.ColorStateList.valueOf(0x449ce8c9),bg,null));
+        v.setOnClickListener(view->f.run());
+        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(a.dp(40),a.dp(40));
+        lp.setMargins(a.dp(2),a.dp(4),a.dp(2),a.dp(4));tools.addView(v,lp);
     }
-    void toggle(){boolean closed=scroll.getVisibility()!=View.VISIBLE;
-        scroll.setVisibility(closed?View.VISIBLE:View.GONE);handle.setVisibility(closed?View.GONE:View.VISIBLE);}
+    void select(String tool){ink.tool=tool;ink.selected.clear();r.invalidate();bar();}
+    void toggle(){
+        if(!r.slides)return;
+        boolean opening=a.bar.getVisibility()!=View.VISIBLE;
+        a.bar.setVisibility(opening?View.VISIBLE:View.GONE);
+        handle.setVisibility(opening?View.GONE:View.VISIBLE);
+        if(opening)scroll.scrollTo(0,0);
+    }
     void bar(){
-        tools.removeAllViews();button("×",this::toggle);button("☰",this::menu);
-        button(ink.tool,()->choose("Writing tool",pens,i->{ink.tool=pens[i];ink.selected.clear();r.invalidate();bar();}));
-        button("●",this::palette);((TextView)tools.getChildAt(3)).setTextColor(ink.color);
-        button("− / +",()->choose("Point width",new String[]{"0.6","1","1.6","2.5","4","6","10"},i->{ink.size=new float[]{.6f,1,1.6f,2.5f,4,6,10}[i];}));
-        button("Undo",()->ink.history(true));button("Redo",()->ink.history(false));
-        button("Erase",()->{ink.tool="Eraser";bar();});
-        if(r.slides){button("Clear",this::clearTemp);button(ink.permanent?"Permanent":"Temporary",()->{ink.permanent=!ink.permanent;bar();});button("Exit",this::present);}
-        else{button("Notes",this::notes);button("Present",this::present);}
-        button("Move",()->{FrameLayout.LayoutParams lp=(FrameLayout.LayoutParams)scroll.getLayoutParams();
-            lp.gravity=gravity=gravity==(Gravity.BOTTOM|Gravity.CENTER_HORIZONTAL)?Gravity.TOP|Gravity.CENTER_HORIZONTAL:Gravity.BOTTOM|Gravity.CENTER_HORIZONTAL;
-            scroll.setLayoutParams(lp);});
+        tools.removeAllViews();
+        if(r.slides)icon("Hide tools","close",false,this::toggle);
+        for(String tool:new String[]{"Pen","Highlighter","Eraser","Laser","Lasso","Note"})
+            icon(tool,tool.toLowerCase(Locale.ROOT),ink.tool.equals(tool),()->select(tool));
+        boolean extra=!Arrays.asList("Pen","Highlighter","Eraser","Laser","Lasso","Note").contains(ink.tool);
+        String symbol=ink.tool.equals("Partial Eraser")?"partial":ink.tool.toLowerCase(Locale.ROOT);
+        icon("More tools",extra?symbol:"more",extra,()->choose("Writing tool",pens,i->select(pens[i])));
+        icon("Colour","colour",false,this::palette);
+        icon("Stroke width","width",false,()->choose("Point width",new String[]{"0.6","1","1.6","2.5","4","6","10"},i->ink.size=new float[]{.6f,1,1.6f,2.5f,4,6,10}[i]));
+        icon("Undo","undo",false,()->ink.history(true));icon("Redo","redo",false,()->ink.history(false));
+        if(r.slides){
+            icon("Clear temporary ink","clear",false,this::clearTemp);
+            icon(ink.permanent?"Permanent ink":"Temporary ink",ink.permanent?"permanent":"temporary",ink.permanent,()->{ink.permanent=!ink.permanent;bar();});
+            icon("Exit presentation","exit",false,this::present);
+        }else{
+            icon("Corrections","notes",false,this::notes);icon("Present","present",false,this::present);
+        }
     }
     void palette(){
         GridLayout g=new GridLayout(a);g.setColumnCount(4);g.setBackgroundColor(0xffdfe6e1);
@@ -81,6 +111,8 @@ final class Desk {
                 add.accept(ink.permanent?"Use temporary ink":"Use permanent ink",()->{ink.permanent=!ink.permanent;bar();});
             }
             if(!ink.board.isEmpty())add.accept("Return to PDF",()->{ink.board="";r.invalidate();});
+            String current=ink.board;
+            if(ink.items.containsKey(current))add.accept("Delete scratch page",()->deleteBoard(current));
             add.accept("Corrections & unmatched ink",this::notes);
             add.accept("Theorems, sections & labels",this::outline);
             add.accept("Scratch pages",this::sheets);
@@ -94,9 +126,6 @@ final class Desk {
             }
             add.accept("Go to page",()->a.input("Page number","",s->{try{ink.board="";r.go(Integer.parseInt(s));}catch(Exception e){a.toast("Enter a number");}}));
             add.accept(ink.finger?"Stylus only · fingers navigate":"Allow finger drawing",()->{ink.finger=!ink.finger;a.toast(ink.finger?"Finger ink on":"Stylus only");});
-            add.accept("Writing feedback",()->choose("Pen motor · if exposed by Android",new String[]{"System default","Fine pulses","Coarse pulses"},i->{
-                ink.texture=i;ink.pulseWarning=false;a.getSharedPreferences("leaf",0).edit().putInt("texture",i).apply();
-            }));
             add.accept(ink.scratch?"Disable scratch-out":"Enable scratch-out",()->ink.scratch=!ink.scratch);
             add.accept(ink.showDone?"Hide resolved notes":"Show resolved notes",()->{ink.showDone=!ink.showDone;r.invalidate();});
         }
@@ -124,7 +153,7 @@ final class Desk {
         }
         if(r.slides){a.getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);began=SystemClock.elapsedRealtime();ink.permanent=false;}
         else{a.getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);ink.temp.clear();timer=false;}
-        r.go(page);bar();if(scroll.getVisibility()==0)toggle();tick();
+        r.go(page);bar();handle.setVisibility(r.slides?View.VISIBLE:View.GONE);scroll.scrollTo(0,0);tick();
     }
     final Runnable pulse=this::tick;
     void tick(){
@@ -139,6 +168,7 @@ final class Desk {
         ink.board=ink.board.isEmpty()?"white:"+ink.frame(page):"";r.blank=0;r.invalidate();
     }
     void blank(int mode){
+        if(mode!=0 && r.slides && a.bar.getVisibility()==View.VISIBLE)toggle();
         r.blank=r.blank==mode?0:mode;
         curtain.setBackgroundColor(r.blank==2?Color.WHITE:Color.BLACK);
         curtain.setVisibility(r.blank==0?View.GONE:View.VISIBLE);
@@ -146,7 +176,7 @@ final class Desk {
         r.invalidate();
     }
     boolean back(){
-        if(scroll.getVisibility()==0){toggle();return true;}
+        if(r.slides && a.bar.getVisibility()==View.VISIBLE){toggle();return true;}
         if(r.blank!=0){blank(0);return true;}
         if(!ink.board.isEmpty()){ink.board="";r.invalidate();return true;}
         if(r.slides){present();return true;}
@@ -269,6 +299,22 @@ final class Desk {
             if(j.optBoolean("inserted") && !j.optBoolean("orphan") && j.optInt("page")==p){openBoard(e.getKey(),p);return true;}
         }return false;
     }
+    void deleteBoard(String id){
+        JSONObject sheet=ink.items.get(id);
+        if(sheet==null || !"Board".equals(sheet.optString("kind")))return;
+        String project=a.store.key;
+        new AlertDialog.Builder(a).setTitle("Delete scratch page?")
+            .setMessage("Remove “"+sheet.optString("text")+"” and all its notes and ink? You can undo this from the toolbar.")
+            .setNegativeButton("Cancel",null).setPositiveButton("Delete",(d,i)->{
+                if(!project.equals(a.store.key) || !ink.items.containsKey(id))return;
+                JSONObject old=ink.all();ink.remember();
+                ink.items.entrySet().removeIf(e->id.equals(e.getKey()) || id.equals(e.getValue().optString("board")));
+                ink.temp.removeIf(j->id.equals(j.optString("board")));
+                ink.trails.removeIf(t->id.equals(t.sheet));
+                if(id.equals(ink.board))ink.board="";
+                ink.selected.clear();ink.changed(old);
+            }).show();
+    }
     void sheets(){
         ArrayList<String> labels=new ArrayList<>(),ids=new ArrayList<>();
         for(Map.Entry<String,JSONObject> e:ink.items.entrySet()){
@@ -276,7 +322,13 @@ final class Desk {
             labels.add(j.optInt("page")+" · "+j.optString("text"));ids.add(e.getKey());
         }
         if(ids.isEmpty()){a.toast("Long-press a theorem or insert a scratch page");return;}
-        choose("Scratch pages",labels.toArray(new String[0]),i->openBoard(ids.get(i),ink.items.get(ids.get(i)).optInt("page")));
+        choose("Scratch pages",labels.toArray(new String[0]),i->{
+            String id=ids.get(i);
+            choose(labels.get(i),new String[]{"Open","Delete scratch page"},which->{
+                JSONObject sheet=ink.items.get(id);if(sheet==null)return;
+                if(which==0)openBoard(id,sheet.optInt("page"));else deleteBoard(id);
+            });
+        });
     }
     void closeSplit(){
         if(second==null)return;

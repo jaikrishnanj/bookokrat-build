@@ -1,21 +1,24 @@
-# Leaf 0.4 | Proofreading and presenting
+# Leaf 0.5 | Proofreading and presenting
 
 Install **both** downloads. Update Leaf in place, run the companion installer, and restart Neovim. Keep the same compiler and SyncTeX settings. Optional: `pkg install poppler` adds pdftotext for a second way of matching text after reflow.
 
 ## First five minutes
 
 1. Open your usual main.tex in Neovim. In Leaf, write with the stylus. Fingers scroll, pinch, and double-tap to return to the source. A broad touch and touches immediately following pen contact are suppressed. If your stylus appears as a finger, enable **Allow finger drawing** in the Leaf menu.
-2. Tap **✎** at the bottom right. Tap the current tool name to choose another. The toolbar scrolls sideways; **Move** switches edges, **×** folds it away. Tap **Leaf** or hold **✎** for the document menu. Tap the filename to pair manually.
+2. Use the icons beside the page number. Swipe the toolbar sideways for more icons, hold one for its name, or tap the three dots for more tools. Tap **Leaf** for the document menu.
 3. Choose **Note**, touch a line, type a correction and save. Tap a pin with a finger for its actions. **Notes** lists open, resolved and unmatched corrections. **Jump to Neovim** opens the matched source. You can also long-press a line with a finger to add a correction or open a scratchboard.
 4. In Neovim use `:LeafCorrections`, `:LeafNext`, `:LeafPrev`, and `:LeafResolve`. These navigate typed corrections, not individual pen strokes. Mark a correction resolved when you have fixed it. Save and recompile as usual. Use `\lv` to return to the PDF.
 5. When done, use **Export annotated PDF** and pick a fresh filename. This creates a flattened copy with rasterized PDF pages, permanent marks, open notes and associated scratch pages. The editable review remains separate. Temporary ink, laser trails, resolved notes and unmatched marks are excluded.
 
 ## Ink
 
-- Pen, fountain pen and textured pencil use pressure. Highlighter is translucent. The coloured dot opens swatches or a custom hex colour. **− / +** changes width. Choose Line or Arrow and drag between endpoints. Almost straight long strokes snap to a line.
+- The laser leaves a complete translucent glowing trace until pen-up. Each stroke fades separately over 2.1 seconds. Laser marks are never saved.
+- **Leaf → Scratch pages → select page → Delete scratch page** deletes a sheet with its notes and ink. On an open sheet use **Leaf → Delete scratch page**. Undo restores the entire sheet; reopen it from Scratch pages.
+
+- Pen, fountain pen and textured pencil use pressure. Highlighter is translucent. The coloured dot opens swatches or a custom hex colour. The three horizontal strokes change width. Choose Line or Arrow and drag between endpoints. Almost straight long strokes snap to a line.
 - Eraser removes whole strokes; Partial Eraser trims segments. Scrub back and forth horizontally at least three reversals with a pen to erase intersecting handwriting. Turn this off via **Disable scratch-out**. No gesture deletes typeset text or modifies TeX.
 - Lasso around the centres of permanent marks, then drag a selected mark to move the selection. Undo/redo are available on the toolbar and with Ctrl-Z / Ctrl-Shift-Z. The history is session-local.
-- The primary barrel button erases and the secondary button points if Android reports those events. Use **Writing feedback** for system feedback or experimental pulses on a stylus exposing a vibrator. These are not OnePlus's proprietary profiles. The pencil texture is visual. Use the OnePlus system or Notes controls for hardware-specific settings.
+- The primary barrel button erases and the secondary button points if Android reports those events.
 
 ## Review and navigation
 
@@ -27,7 +30,7 @@ Install **both** downloads. Update Leaf in place, run the companion installer, a
 
 ## Presentations
 
-**F5** or **Present** enters immersive single-slide mode. Tap on the right to advance, on the left to go back, or swipe. Keyboards and remotes sending arrows, Page Up/Down, media next/previous or Space work. Esc or Back returns. Long-press ✎ for the menu. Use the toolbar to switch between temporary and permanent writing.
+**F5** or **Present** enters immersive single-slide mode. Tap on the right to advance, on the left to go back, or swipe. Keyboards and remotes sending arrows, Page Up/Down, media next/previous or Space work. Esc or Back returns. Tap ✎ to show the top toolbar or hold it for the menu. Use the toolbar to switch between temporary and permanent writing.
 
 | Key | Action |
 | --- | --- |

@@ -10,24 +10,6 @@ final class Ink {
     final Main a;
     final Reader r;
     String tool="Pen", board="", chosen="";
-    int texture;
-    long lastPulse;
-    boolean pulseWarning;
-    void texture(MotionEvent e,int index){
-        if(texture==0 || e.getToolType(index)!=MotionEvent.TOOL_TYPE_STYLUS ||
-            !(active.equals("Pencil") || active.equals("Pen") || active.equals("Fountain")))return;
-        if(e.getEventTime()-lastPulse<(texture==1?65:38))return;
-        lastPulse=e.getEventTime();
-        try{
-            InputDevice device=e.getDevice();
-            Vibrator motor=device==null?null:device.getVibrator();
-            if(motor!=null && motor.hasVibrator()){
-                motor.vibrate(VibrationEffect.createOneShot(texture==1?4:7,texture==1?35:78));
-                return;
-            }
-        }catch(Exception ignored){}
-        if(!pulseWarning){a.toast("Pen motor unavailable · using system feedback");pulseWarning=true;}
-    }
     boolean finger=false, permanent=false, scratch=true, showDone=false;
     int color=0xff1756bb;
     float size=1.6f;
@@ -41,9 +23,36 @@ final class Ink {
     JSONArray pts;
     float startX,startY,mx,my;
     boolean moving;
-    long laserEnd,blockUntil;
+    long blockUntil;
+    // Laser paths are transient and never enter the project or undo stack.
+    static final long FADE=2100;
+    static final class Trail {
+        final Path path=new Path();
+        final int page;
+        final String sheet;
+        final float x,y;
+        boolean moved;
+        long lift;
+        Trail(int page,String sheet,float x,float y){
+            this.page=page;this.sheet=sheet;this.x=x;this.y=y;path.moveTo(x,y);
+        }
+    }
+    final ArrayList<Trail> trails=new ArrayList<>();
+    Trail beam;
+    static final float[] widths={20,16,12,9,6,3.6f,1.5f};
+    static final int[] glow={0x09ff1447,0x0eff1447,0x19ff1240,0x28ff1032,0x44ff1032,0x99ff1335,0xbaffeadc};
+    void shine(Canvas c,Trail t,float opacity){
+        pen.reset();pen.setAntiAlias(true);pen.setStyle(Paint.Style.STROKE);
+        pen.setStrokeJoin(Paint.Join.ROUND);pen.setStrokeCap(Paint.Cap.ROUND);
+        float unit=a.getResources().getDisplayMetrics().density/r.factor(t.page-1);
+        for(int i=0;i<widths.length;i++){
+            pen.setStrokeWidth(widths[i]*unit);pen.setColor(glow[i]);
+            pen.setAlpha(Math.round(Color.alpha(glow[i])*opacity));
+            if(t.moved)c.drawPath(t.path,pen);else c.drawPoint(t.x,t.y,pen);
+        }
+    }
     String active;
-    Ink(Main app,Reader reader){a=app;r=reader;texture=a.getSharedPreferences("leaf",0).getInt("texture",0);}
+    Ink(Main app,Reader reader){a=app;r=reader;}
     static JSONObject obj(Object... args){
         JSONObject j=new JSONObject();
         try{for(int i=0;i<args.length;i+=2)j.put((String)args[i],args[i+1]);}catch(Exception e){throw new IllegalArgumentException(e);}
@@ -62,7 +71,8 @@ final class Ink {
             String k=i.next();JSONObject j=map.optJSONObject(k);
             if(j!=null && j.optJSONArray("pts")!=null && j.optJSONArray("pts").length()>=3)items.put(k,j);
         }
-        if(reset){undo.clear();redo.clear();selected.clear();temp.clear();live=null;pointer=-1;board="";}
+        if(!board.isEmpty() && !board.startsWith("white:") && !items.containsKey(board))board="";
+        if(reset){trails.clear();beam=null;undo.clear();redo.clear();selected.clear();temp.clear();live=null;pointer=-1;board="";}
         r.invalidate();
     }
     void remember(){
@@ -125,7 +135,6 @@ final class Ink {
         boolean marker=k.equals("Highlighter"),pencil=k.equals("Pencil"),fountain=k.equals("Fountain");
         if(marker){p.setAlpha(88);p.setStrokeCap(Paint.Cap.SQUARE);}
         if(k.equals("Lasso")){p.setPathEffect(new DashPathEffect(new float[]{4,3},0));p.setStrokeWidth(1);}
-        if(k.equals("Laser")){p.setColor(0xffef3021);p.setStrokeWidth(3);}
         if(k.contains("Eraser")){p.setColor(0x70848b99);p.setStrokeWidth(12);}
         Path path=new Path();path.moveTo(x,y);p.setStyle(Paint.Style.STROKE);
         if(q.length()==3)c.drawPoint(x,y,p);
@@ -146,7 +155,6 @@ final class Ink {
             x=xx;y=yy;
         }
         if(!pencil && !fountain && !k.equals("Pen"))c.drawPath(path,p);
-        if(k.equals("Laser")){p.setStyle(Paint.Style.FILL);c.drawCircle(x,y,4,p);}
         if(k.equals("Arrow") && q.length()>=6){
             double ang=Math.atan2(y-n(q,1),x-n(q,0));
             for(double off:new double[]{-.48,.48})c.drawLine(x,y,x-(float)Math.cos(ang+off)*w*6,y-(float)Math.sin(ang+off)*w*6,p);
@@ -163,12 +171,16 @@ final class Ink {
             }c.restore();
         }
         for(JSONObject j:temp)if(visible(j,p,sheet))drawStroke(c,j,pen);
-        if(live!=null && page==p && !moving){
-            if(laserEnd>0){
-                long left=laserEnd-SystemClock.uptimeMillis();
-                if(left<=0){live=null;return;}
-                int layer=c.saveLayerAlpha(null,(int)Math.min(255,left*255/620));drawStroke(c,live,pen);c.restoreToCount(layer);r.postInvalidateOnAnimation();
-            }else drawStroke(c,live,pen);
+        long now=SystemClock.uptimeMillis();
+        for(Iterator<Trail> it=trails.iterator();it.hasNext();){
+            Trail t=it.next();float remain=1-(now-t.lift)/(float)FADE;
+            if(remain<=0){it.remove();continue;}
+            if(t.page==p && t.sheet.equals(sheet)){
+                shine(c,t,remain*remain*(3-2*remain));r.postInvalidateOnAnimation();
+            }
+        }
+        if(live!=null && page==p && !moving && sheet.equals(live.optString("board"))){
+            if(beam!=null)shine(c,beam,1);else drawStroke(c,live,pen);
         }
     }
     static float distance(float x,float y,JSONArray q){
@@ -243,13 +255,16 @@ final class Ink {
         if(pts.length()==0){startX=x;startY=y;}
         mx=x-startX;my=y-startY;
         if((active.equals("Line") || active.equals("Arrow")) && pts.length()>=6){pts=new JSONArray();add(pts,startX,startY,1);put(live,"pts",pts);}
+        if(active.equals("Laser")){
+            if(beam==null)beam=new Trail(page,board,x,y);
+            else{beam.path.lineTo(x,y);beam.moved=true;}
+        }
         add(pts,x,y,pressure);
-        if(active.equals("Laser") && pts.length()>120)for(int j=0;j<3;j++)pts.remove(0);
     }
     boolean touch(MotionEvent e){
         int act=e.getActionMasked(),i=e.getActionIndex();
         boolean down=act==0 || act==5,up=act==1 || act==6;
-        if(act==3){pointer=-1;live=null;moving=false;r.invalidate();return true;}
+        if(act==3){pointer=-1;live=null;beam=null;moving=false;r.invalidate();return true;}
         if(pointer<0){
             if(!down)return SystemClock.uptimeMillis()<blockUntil;
             int t=e.getToolType(i);boolean stylus=t==2 || t==4;
@@ -258,7 +273,7 @@ final class Ink {
             if(tool.equals("Hand") && t!=4)return false;
             r.fling.forceFinished(true);
             page=r.pageAt(e.getY(i))+1;
-            pointer=e.getPointerId(i);laserEnd=0;moving=false;
+            pointer=e.getPointerId(i);beam=null;moving=false;
             active=t==4 || (e.getButtonState()&MotionEvent.BUTTON_STYLUS_PRIMARY)!=0?"Eraser":tool;
             if((e.getButtonState()&MotionEvent.BUTTON_STYLUS_SECONDARY)!=0)active="Laser";
             pts=new JSONArray();
@@ -275,18 +290,20 @@ final class Ink {
         }
         int idx=e.findPointerIndex(pointer);if(idx<0)return true;
         if(e.getToolType(idx)==2 || e.getToolType(idx)==4)blockUntil=SystemClock.uptimeMillis()+180;
-        if(act==MotionEvent.ACTION_MOVE)texture(e,idx);
+
         for(int h=0;h<e.getHistorySize();h++)point(e.getHistoricalX(idx,h),e.getHistoricalY(idx,h),e.getHistoricalPressure(idx,h));
         point(e.getX(idx),e.getY(idx),e.getPressure(idx));
         if(up && e.getPointerId(i)==pointer){
             pointer=-1;
-            if((e.getFlags()&MotionEvent.FLAG_CANCELED)!=0){live=null;moving=false;}
+            if((e.getFlags()&MotionEvent.FLAG_CANCELED)!=0){live=null;beam=null;moving=false;}
             else finish();
         }
         r.invalidate();return true;
     }
     void finish(){
-        if(active.equals("Laser")){laserEnd=SystemClock.uptimeMillis()+620;return;}
+        if(active.equals("Laser")){if(beam!=null){
+            beam.lift=SystemClock.uptimeMillis();trails.add(beam);beam=null;
+        }live=null;return;}
         JSONObject j=live;live=null;
         if(active.equals("Note")){
             final String key=a.store.key;

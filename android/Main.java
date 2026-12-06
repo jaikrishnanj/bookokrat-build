@@ -60,10 +60,17 @@ public class Main extends Activity {
         TextView logo=label("Leaf",19,0xffbeebc9);logo.setTypeface(Typeface.SERIF,Typeface.BOLD);
         logo.setOnClickListener(v->desk.menu());
         title=label("Tap Leaf to pair",14,Color.WHITE);
+        title.addTextChangedListener(new android.text.TextWatcher(){
+            public void beforeTextChanged(CharSequence s,int start,int count,int after){}
+            public void onTextChanged(CharSequence s,int start,int before,int count){
+                logo.setContentDescription("Document menu · "+s);
+            }
+            public void afterTextChanged(android.text.Editable s){}
+        });
         title.setEllipsize(android.text.TextUtils.TruncateAt.MIDDLE);
         count=label("",14,0xffd5e5dd);
-        bar.addView(logo,-2,-1);bar.addView(title,new LinearLayout.LayoutParams(0,-1,1));bar.addView(count,-2,-1);
-        root.addView(bar,-1,dp(46));
+        bar.addView(logo,-2,-1);title.setMaxWidth(dp(132));bar.addView(title,-2,-1);bar.addView(count,-2,-1);
+        root.addView(bar,-1,dp(48));
         status=label("Run :LeafStart in Neovim",14,0xff174d42);
         status.setBackgroundColor(0xffdbefde); root.addView(status,-1,dp(38));
         store=new Store(this);paper=new Reader(this);stage=new FrameLayout(this);
