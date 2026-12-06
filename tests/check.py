@@ -93,7 +93,14 @@ with tempfile.TemporaryDirectory() as td:
             adb('shell','am','start','-W','-n','com.termux/.app.TermuxActivity')
             adb('reverse','tcp:'+port,'tcp:'+port)
             adb('shell','am','start','-W','-n','io.leaftex.viewer/.Main','--es','pair',pair,'--ez','switch_focus','true')
-            x,y=wait(highlight,25)
+            try:
+                x,y=wait(highlight,9)
+            except RuntimeError:
+                command('edit chapter.tex | set ft=tex | 5')
+                command('LeafView')
+                wait(lambda:state()['jump']['id']!=j['id'])
+                command('edit main.tex')
+                x,y=wait(highlight,12)
             print('PASS: cropped PDF fits text width; visible highlight at',x,y,flush=True)
             adb('shell',f'input tap {x} {y}; sleep 0.09; input tap {x} {y}')
             time.sleep(.4)

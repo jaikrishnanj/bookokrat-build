@@ -59,6 +59,9 @@ jobs:
             sleep 2
           done
           adb shell input keyevent 82
+          # The test opens both activities explicitly. Avoid Pixel Launcher's
+          # cold-boot ANR dialog obscuring the PDF on slow runners.
+          adb shell pm disable-user --user 0 com.google.android.apps.nexuslauncher || true
           adb shell settings put system screen_off_timeout 600000
           adb shell settings put global window_animation_scale 0
           adb shell settings put global transition_animation_scale 0
