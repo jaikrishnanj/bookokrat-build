@@ -19,7 +19,8 @@ public class Main extends Activity {
     TextView title, count, status;
     Reader paper;
     String pair="", rev="", seen="";
-    boolean active, busy;
+    boolean active, busy, switchFocus;
+    String termuxPackage="com.termux";
     int dp(int x){return Math.round(x*getResources().getDisplayMetrics().density);}
     TextView label(String s,int size,int color){
         TextView v=new TextView(this); v.setText(s); v.setTextSize(size); v.setTextColor(color);
@@ -47,11 +48,28 @@ public class Main extends Activity {
         count.setOnClickListener(v->paper.fit());
         title.setOnClickListener(v->pairDialog());
         setContentView(root);
+        configure(getIntent());
         connect(getIntent().getStringExtra("pair"));
         if(pair.isEmpty() && b!=null) connect(b.getString("pair"));
     }
     protected void onSaveInstanceState(Bundle b){super.onSaveInstanceState(b); b.putString("pair",pair);}
-    protected void onNewIntent(Intent i){super.onNewIntent(i);setIntent(i);connect(i.getStringExtra("pair"));}
+    protected void onNewIntent(Intent i){super.onNewIntent(i);setIntent(i);configure(i);connect(i.getStringExtra("pair"));}
+    void configure(Intent i){
+        if(i.hasExtra("switch_focus")) switchFocus=i.getBooleanExtra("switch_focus",false);
+        String pkg=i.getStringExtra("termux_package");
+        if(pkg!=null && pkg.matches("[a-zA-Z][a-zA-Z0-9_]*(\\.[a-zA-Z][a-zA-Z0-9_]*)+"))
+            termuxPackage=pkg;
+    }
+    void focusEditor(){
+        if(!switchFocus || !active || !hasWindowFocus())return;
+        Intent i=new Intent().setClassName(termuxPackage,"com.termux.app.TermuxActivity")
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT);
+        try{startActivity(i);}
+        catch(ActivityNotFoundException | SecurityException e){
+            // Return to the preceding task if this installation uses a different activity.
+            moveTaskToBack(true);
+        }
+    }
     void pairDialog(){
         EditText t=new EditText(this); t.setHint("Paste :LeafPair code"); t.setSingleLine(true);
         new AlertDialog.Builder(this).setTitle("Connect to Neovim")
@@ -144,8 +162,13 @@ public class Main extends Activity {
         net.execute(()->{
             try{
                 String body=new JSONObject().put("rev",id).put("page",page).put("x",x).put("y",y).toString();
-                String m=new JSONObject(request(code,"/inverse",body,null)).getString("message");
-                ui.post(()->toast(m));
+                JSONObject result=new JSONObject(request(code,"/inverse",body,null));
+                String m=result.getString("message");
+                ui.post(()->{
+                    if(!code.equals(pair) || isDestroyed())return;
+                    toast(m);
+                    if(result.optBoolean("ok",false))focusEditor();
+                });
             }catch(Exception e){ui.post(()->toast("Check :LeafStart and SyncTeX"));}
         });
     }

@@ -1,0 +1,6 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.termux">
+ <uses-sdk android:minSdkVersion="28" android:targetSdkVersion="35"/>
+ <application android:label="Editor test fixture">
+  <activity android:name=".app.TermuxActivity" android:exported="true" android:launchMode="singleTask"/>
+ </application>
+</manifest>

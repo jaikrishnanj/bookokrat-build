@@ -48,7 +48,7 @@ with tempfile.TemporaryDirectory() as td:
     os.chdir(root)
     compile_tex()
     am=Path(td)/'am'
-    am.write_text('#!/bin/sh\nfor last do :; done\necho "$last" > pair\n')
+    am.write_text('#!/bin/sh\nfor last do :; done\necho "$last" > pair\nprintf "%s\\n" "$*" >> launches\nif [ -f device_ready ]; then adb shell am "$@"; fi\n')
     am.chmod(0o700)
     env=dict(os.environ,PATH=td+':'+os.environ['PATH'])
     p=sp.Popen(['nvim','--headless','-u','NONE','-i','NONE','--embed',
@@ -66,6 +66,9 @@ with tempfile.TemporaryDirectory() as td:
         assert request('/pdf/'+s['rev'])==Path('main.pdf').read_bytes()
         command('edit chapter.tex | set ft=tex | 5')
         command('LeafView')
+        wait(lambda:len(Path('launches').read_text().splitlines())>=2)
+        assert '--ez switch_focus true' in Path('launches').read_text()
+        print('PASS: forward search requests foreground launch',flush=True)
         j=wait(lambda:state()['jump'])
         assert j['page']==2,j
         print('PASS: authenticated PDF, forward search to page 2',flush=True)
@@ -73,8 +76,10 @@ with tempfile.TemporaryDirectory() as td:
         hit=dict(rev=s['rev'],page=2,x=j['x']+j['w']/2,y=j['y']+j['h']/2)
         if device:
             adb('install','-r',str(base/'out'/'Leaf.apk'))
+            adb('install','-r',str(base/'out'/'EditorFixture.apk'))
+            adb('shell','am','start','-W','-n','com.termux/.app.TermuxActivity')
             adb('reverse','tcp:'+port,'tcp:'+port)
-            adb('shell','am','start','-W','-n','io.leaftex.viewer/.Main','--es','pair',pair)
+            adb('shell','am','start','-W','-n','io.leaftex.viewer/.Main','--es','pair',pair,'--ez','switch_focus','true')
             x,y=wait(highlight,25)
             print('PASS: visible PDF highlight at',x,y,flush=True)
             adb('shell',f'input tap {x} {y}; sleep 0.09; input tap {x} {y}')
@@ -85,6 +90,21 @@ with tempfile.TemporaryDirectory() as td:
         wait(lambda:expr('expand("%:t")')=='chapter.tex')
         assert expr('line(".")')=='5'
         print('PASS: inverse to chapter.tex:5 in the original Neovim',flush=True)
+        if device:
+            def editor_focused():
+                r=adb('shell','dumpsys','activity','activities').decode()
+                return any('com.termux/.app.TermuxActivity' in line for line in r.splitlines()
+                           if 'mResumedActivity' in line or 'topResumedActivity' in line)
+            wait(editor_focused,15)
+            print('PASS: inverse search foregrounded editor activity',flush=True)
+            Path('device_ready').touch()
+            command('LeafView')
+            def viewer_focused():
+                r=adb('shell','dumpsys','activity','activities').decode()
+                return any('io.leaftex.viewer/.Main' in line for line in r.splitlines()
+                           if 'mResumedActivity' in line or 'topResumedActivity' in line)
+            wait(viewer_focused,15)
+            print('PASS: forward search foregrounded viewer again',flush=True)
         previous=Path('main.pdf').read_bytes()
         Path('main.pdf').write_bytes(previous[:300])
         assert state()['rev']==s['rev'] and state()['rev']==s['rev']

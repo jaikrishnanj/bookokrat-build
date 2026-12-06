@@ -12,7 +12,10 @@ local function open()
   if vim.g.leaf_manual == 1 or vim.fn.executable('am') == 0 then
     return note('Pair in Leaf: '..code)
   end
-  vim.system({'am','start','-n','io.leaftex.viewer/.Main','--es','pair',code},
+  local package=(vim.env.PREFIX or ''):match('^/data/data/([^/]+)/files/usr/?$')
+    or (vim.env.PREFIX or ''):match('^/data/user/%d+/([^/]+)/files/usr/?$') or 'com.termux'
+  vim.system({'am','start','-n','io.leaftex.viewer/.Main','--es','termux_package',package,
+    '--ez','switch_focus',vim.g.leaf_focus == 0 and 'false' or 'true','--es','pair',code},
     {text=true},vim.schedule_wrap(function(r)
       if r.code ~= 0 or (r.stderr or ''):find('Error') then
         note('Open Leaf manually and use :LeafPair')
@@ -22,8 +25,9 @@ end
 local function receive(e)
   if e.event == 'ready' then
     session=e
-    if pending then send(pending); pending=nil end
-    open()
+    if pending then send(pending); pending=nil; if vim.g.leaf_focus == 0 then open() end else open() end
+  elseif e.event == 'view' then
+    if vim.g.leaf_focus ~= 0 then open() end
   elseif e.event == 'error' then note(e.message)
   elseif e.event == 'edit' then
     local buf=vim.fn.bufadd(e.path)

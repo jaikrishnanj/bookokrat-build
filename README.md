@@ -15,9 +15,9 @@ Allow shared storage access if prompted; it is only used here to extract the dow
 
 ## First run
 
-1. In the demo's main.tex, run `:LeafWatch`. This starts latexmk in continuous PDF mode, then displays the compiled document in Leaf. Keep Neovim running. Put Leaf and Termux Launcher side by side using Android split screen.
-2. Double-tap the sentence on page two that says “Double-tap this sentence…” to return to chapter.tex, line 5. The cursor moves even if Android keeps keyboard focus in Leaf. Tap Termux to type.
-3. Scroll back to page one in Leaf. In Neovim, run `:LeafView` on that same line. The second page should appear with an amber highlight. Edit the sentence and save; Leaf reloads while preserving zoom and position.
+1. In the demo's main.tex, run `:LeafWatch`. This starts latexmk in continuous PDF mode, then displays the compiled document in Leaf. Keep Neovim running. Use full-screen apps or Android split screen.
+2. Double-tap the sentence on page two that says “Double-tap this sentence…” to return to chapter.tex, line 5. Leaf brings Termux Launcher forward after a successful inverse search.
+3. In Neovim, run `:LeafView` on that same line. Leaf comes to the foreground and the second page should appear with an amber highlight. Edit the sentence and save; Leaf reloads while preserving zoom and position.
 
 If you already compile with VimTeX or another watcher, use `:LeafStart` **instead of** :LeafWatch. Compile with `-synctex=1`, keeping the .synctex.gz beside the PDF. Use `:LeafStart build/main.pdf` from the main source buffer to override the path. To stop VimTeX from opening another viewer automatically, set `vim.g.vimtex_view_automatic = 0` before loading VimTeX. Start VimTeX continuous compilation with `:VimtexCompile`.
 
@@ -28,6 +28,8 @@ If you already compile with VimTeX or another watcher, use `:LeafStart` **instea
 | Scroll or zoom | Swipe, wheel, pinch or Ctrl-wheel; tap page count to fit width |
 | Reconnect | `:LeafOpen`; if Android blocks launching, open Leaf yourself, tap Leaf and paste the `:LeafPair` code |
 | End session | `:LeafStop` or close the launching Neovim |
+
+Automatic focus switching is enabled by default. Set `vim.g.leaf_focus = 0` before starting Leaf to keep both apps in place. If Android blocks an activity launch, switch manually; the search results are still available.
 
 The local mapping takes precedence in TeX buffers during use. Set `vim.g.leaf_map = 0` before starting to keep your own mappings. Set `vim.g.leaf_manual = 1` for manual pairing. A pairing code is private to that running editor session. The helper listens on loopback only and sends inverse search events over the plugin's private child-process pipe. There is no exposed Neovim RPC server. Only the active PDF is transferred, not your source tree. The Android app uses a private temporary PDF, removed after opening. No storage permission is needed by Leaf.
 

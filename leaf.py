@@ -83,7 +83,7 @@ class Project:
             self.check(req['rev'])
             line = max(1, int(f['Line']))
             emit(event='edit',path=str(src),line=line)
-            return dict(message=f'{src.name} : {line}')
+            return dict(ok=True,message=f'{src.name} : {line}')
 
 class Handler(BaseHTTPRequestHandler):
     def log_message(self, *args): pass
@@ -134,6 +134,8 @@ if __name__ == '__main__':
     for line in sys.stdin:
         try:
             r = json.loads(line)
-            if r['cmd'] == 'view': project.forward(r['path'],r['line'])
+            if r['cmd'] == 'view':
+                project.forward(r['path'],r['line'])
+                emit(event='view')
             elif r['cmd'] == 'stop': break
         except Exception as e: emit(event='error',message=str(e))
