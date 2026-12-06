@@ -77,7 +77,10 @@ with tempfile.TemporaryDirectory() as td:
             adb('shell','am','start','-W','-n','io.leaftex.viewer/.Main','--es','pair',pair)
             x,y=wait(highlight,25)
             print('PASS: visible PDF highlight at',x,y,flush=True)
-            adb('shell',f'input tap {x} {y}; input tap {x} {y}')
+            adb('shell',f'input tap {x} {y}; sleep 0.09; input tap {x} {y}')
+            time.sleep(.4)
+            screenshot().save(base/'out'/'after-tap.png')
+            print('After taps:',expr('expand("%:t")'),expr('line(".")'),flush=True)
         else: request('/inverse',hit)
         wait(lambda:expr('expand("%:t")')=='chapter.tex')
         assert expr('line(".")')=='5'

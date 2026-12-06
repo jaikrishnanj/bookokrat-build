@@ -48,6 +48,8 @@ final class Reader extends View {
     RectF box;
     long expiry;
     boolean multi,ctrl;
+    long previousTap;
+    float tapX,tapY;
     Reader(Main a){
         super(a);app=a;gap=a.dp(10);fling=new OverScroller(a);
         setBackgroundColor(0xffe6e9e6);
@@ -68,10 +70,20 @@ final class Reader extends View {
                     postInvalidateOnAnimation();
                 }return true;
             }
-            public boolean onDoubleTap(MotionEvent e){hit(e);return true;}
+            public boolean onSingleTapUp(MotionEvent e){
+                if(multi)return true;
+                long now=e.getEventTime();
+                float x=e.getX(),y=e.getY();
+                if(previousTap!=0 && now-previousTap<=450 && Math.hypot(x-tapX,y-tapY)<=app.dp(32)){
+                    previousTap=0;hit(e);
+                }else{previousTap=now;tapX=x;tapY=y;}
+                return true;
+            }
         });
+        touch.setOnDoubleTapListener(null);
     }
     void clear(){
+        previousTap=0;
         Doc old=doc;doc=null;
         if(old!=null){old.retired=true;app.render.execute(old::close);}
         cache.evictAll();loading.clear();fling.forceFinished(true);
