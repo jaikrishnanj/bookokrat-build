@@ -238,6 +238,7 @@ with tempfile.TemporaryDirectory() as td:
             print('PASS: offline ink merged on reconnection',flush=True)
             baseline=set(book()['items'])
             tap('Leaf')
+            time.sleep(.6)
             screenshot().save(base/'out'/'menu.png')
             tap('Insert scratch page here')
             wait(lambda:len(book()['items'])==len(baseline)+1)
@@ -249,6 +250,7 @@ with tempfile.TemporaryDirectory() as td:
             tap('Delete '+str(board['page'])+' · '+board['text'])
             tap('Delete')
             tap('Close')
+            time.sleep(.6)
             wait(lambda:set(book()['items'])==baseline)
             adb('shell','input','keycombination','113','54')
             wait(lambda:len(book()['items'])==len(baseline)+2)
@@ -292,6 +294,7 @@ with tempfile.TemporaryDirectory() as td:
                 return b'Page thumbnails' in adb('shell','cat','/sdcard/leaf.xml')
             wait(thumbnails_shown,12)
             tap('Close')
+            time.sleep(.6)
             print('PASS: native PDF search and page thumbnails',flush=True)
         print('PASS: partial write ignored, new revision loaded, stale tap rejected',flush=True)
     finally:
