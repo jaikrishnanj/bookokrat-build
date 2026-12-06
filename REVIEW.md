@@ -8,7 +8,7 @@ Install **both** downloads. Update Leaf in place, run the companion installer, a
 2. Use the icons beside the page number. Swipe the toolbar sideways for more icons, hold one for its name, or tap the three dots for more tools. Tap **Leaf** for the document menu.
 3. Choose **Note**, touch a line, type a correction and save. Tap a pin with a finger for its actions. **Notes** lists open, resolved and unmatched corrections. **Jump to Neovim** opens the matched source. You can also long-press a line with a finger to add a correction or open a scratchboard.
 4. In Neovim use `:LeafCorrections`, `:LeafNext`, `:LeafPrev`, and `:LeafResolve`. These navigate typed corrections, not individual pen strokes. Mark a correction resolved when you have fixed it. Save and recompile as usual. Use `\lv` to return to the PDF.
-5. When done, use **Export annotated PDF** and pick a fresh filename. This creates a flattened copy with rasterized PDF pages, permanent marks, open notes and associated scratch pages. The editable review remains separate. Temporary ink, laser trails, resolved notes and unmatched marks are excluded.
+5. When done, use **Leaf → Document view & export → Export annotated PDF** and pick a fresh filename. This creates a flattened copy with rasterized PDF pages, permanent marks, open notes and associated scratch pages. The editable review remains separate. Temporary ink, laser trails, resolved notes and unmatched marks are excluded.
 
 ## Ink
 
@@ -52,9 +52,9 @@ Each anchored mark is moved by translation, not distorted to fit a new paragraph
 
 ## Reading and drawing shortcuts (0.6)
 
-- Ctrl-F finds PDF text on Android 15+. Ctrl-G / Ctrl-Shift-G cycle through matches. Leaf also lists the search controls.
+- Ctrl-F finds PDF text on Android 15+. Ctrl-G / Ctrl-Shift-G cycle through matches. Leaf → Page navigation lists the search and history controls.
 - Ctrl-H hides/shows annotations. Alt-Left / Alt-Right revisit locations after jumps. Ctrl-D adds a named bookmark; open or delete it from Leaf → Bookmarks. Reading position and zoom are remembered per document on this device.
 - Hold the pen still for about half a second at the end of a drawn line, closed ellipse or rectangle to snap it to a regular shape.
-- Leaf → Pen presets stores three tool/colour/width combinations. Leaf → Scratch paper changes an open sheet to blank, ruled, dotted or squared.
-- Lasso marks and use Ctrl-C/Ctrl-V to duplicate them at the centre of another page or scratch sheet. Leaf → Keyboard shortcuts changes key combinations or resets defaults.
+- Leaf → Writing tools & settings → Pen presets stores three tool/colour/width combinations. Leaf → Scratch paper changes an open sheet to blank, ruled, dotted or squared.
+- Lasso marks and use Ctrl-C/Ctrl-V to duplicate them at the centre of another page or scratch sheet. Leaf → Writing tools & settings → Keyboard shortcuts changes key combinations or resets defaults.
 - Ctrl-T opens page/slide thumbnails. In presentation mode, Leaf → Presenter view gives a next-slide panel and buttons; a separate Android presentation display gets the current slide and annotations. If the connection is mirrored or no presentation display is available, the view is a local rehearsal panel.

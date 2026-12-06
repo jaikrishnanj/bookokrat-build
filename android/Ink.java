@@ -280,7 +280,7 @@ final class Ink {
             if(!stylus && (SystemClock.uptimeMillis()<blockUntil || (t==1 && e.getTouchMajor(i)>a.dp(38))))return true;
             if(!stylus && (!finger || (e.getMetaState()&KeyEvent.META_CTRL_ON)!=0))return false;
             if(tool.equals("Hand") && t!=4)return false;
-            if(hidden && !tool.equals("Laser")){hidden=false;}
+            if(hidden && !tool.equals("Laser")){hidden=false;if(a.desk!=null)a.desk.bar();}
             r.fling.forceFinished(true);
             page=r.pageAt(e.getY(i))+1;
             pointer=e.getPointerId(i);snapped=false;beam=null;moving=false;

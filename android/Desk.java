@@ -104,49 +104,64 @@ final class Desk {
         BiConsumer<String,Runnable> add=(s,f)->{labels.add(s);actions.add(f);};
         if(r.doc!=null){
             add.accept(r.slides?"End presentation":"Present full screen",this::present);
-            add.accept("Page thumbnails",extras::thumbnails);
             if(r.slides)add.accept(extras.presenter==null?"Presenter view":"Close presenter view",extras::togglePresenter);
-            else{
-                add.accept("Find PDF text",extras::search);
-                if(!extras.matches.isEmpty()){add.accept("Next match",()->extras.nextMatch(1));add.accept("Previous match",()->extras.nextMatch(-1));add.accept("Clear search",extras::clearSearch);}
-                add.accept("Back in history",()->r.history(true));add.accept("Forward in history",()->r.history(false));
-                add.accept("Bookmarks",extras::bookmarks);add.accept("Add bookmark",extras::bookmark);
-            }
-            add.accept(ink.hidden?"Show annotations":"Hide annotations",extras::visibility);
-            add.accept("Pen presets",extras::presets);
-            add.accept("Keyboard shortcuts",extras::shortcuts);
-            if(!ink.selected.isEmpty())add.accept("Copy selection",ink::copySelection);
-            if(!ink.clipboard.isEmpty())add.accept("Paste selection",ink::paste);
-            if(r.slides){
-                add.accept("Whiteboard",()->whiteboard());add.accept("Clear temporary ink",this::clearTemp);
-                add.accept("Black screen",()->blank(1));add.accept("White screen",()->blank(2));
-                add.accept(timer?"Hide timer":"Show timer",()->{timer=!timer;tick();});
-                add.accept("Restart timer",()->{began=SystemClock.elapsedRealtime();timer=true;tick();});
-                add.accept(ink.permanent?"Use temporary ink":"Use permanent ink",()->{ink.permanent=!ink.permanent;bar();});
-            }
-            if(!ink.board.isEmpty())add.accept("Return to PDF",()->{ink.board="";r.invalidate();});
             String current=ink.board;
+            if(!current.isEmpty())add.accept("Return to PDF",()->{ink.board="";r.invalidate();});
             if(ink.items.containsKey(current)){add.accept("Scratch paper",extras::paperMenu);add.accept("Delete scratch page",()->deleteBoard(current));}
-            add.accept("Corrections & unmatched ink",this::notes);
-            add.accept("Theorems, sections & labels",this::outline);
             add.accept("Scratch pages",this::sheets);
             add.accept("Insert scratch page here",()->newBoard("Page "+r.currentPage(),r.currentPage(),false,null));
+            add.accept("Corrections & unmatched ink",this::notes);
+            add.accept("Theorems, sections & labels",this::outline);
             if(!r.slides){
-                add.accept(r.margin?"Hide writing margin":"Add writing margin",()->{ink.board="";r.changeMargin();});
-                add.accept(second==null?"Split view":"Close split",this::split);
-                add.accept("Compare with previous build",()->preview(r.currentPage(),true,-1));
-                add.accept("Export annotated PDF",()->a.startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT).setType("application/pdf")
-                    .addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_TITLE,a.store.fileName.replaceFirst("(?i)\\.pdf$","")+"-review.pdf"),52));
+                add.accept("Find PDF text",extras::search);
+                add.accept("Bookmarks",extras::bookmarks);
+                add.accept("Page navigation",this::navigationMenu);
+            }else{
+                add.accept("Slide thumbnails",extras::thumbnails);
+                add.accept("Presentation controls",this::presentationMenu);
             }
-            add.accept("Go to page",()->a.input("Page number","",s->{try{r.navigate(Integer.parseInt(s),-1);}catch(Exception e){a.toast("Enter a number");}}));
-            add.accept(ink.finger?"Stylus only · fingers navigate":"Allow finger drawing",()->{ink.finger=!ink.finger;a.toast(ink.finger?"Finger ink on":"Stylus only");});
-            add.accept(ink.scratch?"Disable scratch-out":"Enable scratch-out",()->ink.scratch=!ink.scratch);
-            add.accept(ink.showDone?"Hide resolved notes":"Show resolved notes",()->{ink.showDone=!ink.showDone;r.invalidate();});
+            add.accept(ink.hidden?"Show annotations":"Hide annotations",extras::visibility);
+            if(!ink.selected.isEmpty())add.accept("Copy selection",ink::copySelection);
+            if(!ink.clipboard.isEmpty())add.accept("Paste selection",ink::paste);
+            add.accept("Writing tools & settings",this::writingMenu);
+            if(!r.slides)add.accept("Document view & export",this::documentMenu);
         }
         add.accept("Open local PDF",()->a.startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("application/pdf").addCategory(Intent.CATEGORY_OPENABLE),51));
         add.accept("Saved documents",this::library);
         add.accept("Pair with Neovim",a::pairDialog);
         choose("Leaf  /  "+(a.store.changes.length()==0?"Saved":"Saved on device"),labels.toArray(new String[0]),i->actions.get(i).run());
+    }
+    void navigationMenu(){
+        choose("Page navigation",new String[]{"Page thumbnails","Go to page","Back in history","Forward in history","Next match","Previous match","Clear search","Add bookmark"},i->{
+            switch(i){
+                case 0:extras.thumbnails();break;
+                case 1:a.input("Page number","",v->{try{r.navigate(Integer.parseInt(v),-1);}catch(Exception e){a.toast("Enter a number");}});break;
+                case 2:r.history(true);break;case 3:r.history(false);break;
+                case 4:extras.nextMatch(1);break;case 5:extras.nextMatch(-1);break;case 6:extras.clearSearch();break;
+                case 7:extras.bookmark();break;
+            }
+        });
+    }
+    void presentationMenu(){
+        choose("Presentation controls",new String[]{"Whiteboard","Clear temporary ink","Black screen","White screen",timer?"Hide timer":"Show timer","Restart timer",ink.permanent?"Use temporary ink":"Use permanent ink"},i->{
+            switch(i){
+                case 0:whiteboard();break;case 1:clearTemp();break;case 2:blank(1);break;case 3:blank(2);break;
+                case 4:timer=!timer;tick();break;case 5:began=SystemClock.elapsedRealtime();timer=true;tick();break;
+                case 6:ink.permanent=!ink.permanent;bar();break;
+            }
+        });
+    }
+    void writingMenu(){
+        choose("Writing tools & settings",new String[]{"Pen presets","Keyboard shortcuts",ink.finger?"Stylus only · fingers navigate":"Allow finger drawing",ink.scratch?"Disable scratch-out":"Enable scratch-out",ink.showDone?"Hide resolved notes":"Show resolved notes"},i->{
+            switch(i){case 0:extras.presets();break;case 1:extras.shortcuts();break;case 2:ink.finger=!ink.finger;break;case 3:ink.scratch=!ink.scratch;break;case 4:ink.showDone=!ink.showDone;r.invalidate();break;}
+        });
+    }
+    void documentMenu(){
+        choose("Document view & export",new String[]{r.margin?"Hide writing margin":"Add writing margin",second==null?"Split view":"Close split","Compare with previous build","Export annotated PDF"},i->{
+            switch(i){case 0:ink.board="";r.changeMargin();break;case 1:split();break;case 2:preview(r.currentPage(),true,-1);break;
+                case 3:a.startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT).setType("application/pdf").addCategory(Intent.CATEGORY_OPENABLE)
+                    .putExtra(Intent.EXTRA_TITLE,a.store.fileName.replaceFirst("(?i)\\.pdf$","")+"-review.pdf"),52);break;}
+        });
     }
     void library(){
         ArrayList<String> keys=new ArrayList<>(),names=new ArrayList<>();
