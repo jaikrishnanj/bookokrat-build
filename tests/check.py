@@ -158,8 +158,11 @@ with tempfile.TemporaryDirectory() as td:
             time.sleep(.8)
             screenshot().save(base/'out'/'slides.png')
             adb('shell','input','keyevent','30')
-            time.sleep(.5)
-            assert screenshot().getpixel((500,500))[0]<30
+            def blacked_out():
+                im=screenshot()
+                im.save(base/'out'/'blackout.png')
+                return max(im.getpixel((500,500)))<30 and max(im.getpixel((w//2,h//2)))<30
+            wait(blacked_out,8)
             adb('shell','input','keyevent','30')
             adb('shell','input','keyevent','111')
             print('PASS: presentation, blackout and escape',flush=True)

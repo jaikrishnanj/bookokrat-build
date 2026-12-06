@@ -16,6 +16,7 @@ final class Desk {
     final Main a;final Reader r;final Ink ink;
     final LinearLayout tools;final HorizontalScrollView scroll;
     final TextView handle,clock;
+    final View curtain;
     Reader second;
     long began;boolean timer;
     int gravity=Gravity.BOTTOM|Gravity.CENTER_HORIZONTAL;
@@ -32,9 +33,11 @@ final class Desk {
         FrameLayout.LayoutParams lp=new FrameLayout.LayoutParams(-2,a.dp(46),gravity);lp.setMargins(a.dp(8),a.dp(8),a.dp(8),a.dp(8));a.stage.addView(scroll,lp);
         clock=a.label("",14,Color.WHITE);clock.setBackgroundColor(0x99000000);clock.setVisibility(View.GONE);
         a.stage.addView(clock,new FrameLayout.LayoutParams(-2,a.dp(32),Gravity.RIGHT|Gravity.TOP));
+        curtain=new View(a);curtain.setVisibility(View.GONE);curtain.setOnClickListener(v->blank(0));
+        a.stage.addView(curtain,-1,-1);
         bar();
     }
-    void installed(){closeSplit();r.blank=0;ink.chosen="";bar();}
+    void installed(){closeSplit();blank(0);ink.chosen="";bar();}
     void button(String label,Runnable f){
         TextView t=a.label(label,15,0xfff1fff9);t.setGravity(Gravity.CENTER);
         t.setOnClickListener(v->f.run());tools.addView(t,-2,-1);
@@ -111,7 +114,7 @@ final class Desk {
         choose("Saved on this tablet",names.toArray(new String[0]),i->a.store.offline(keys.get(i)));
     }
     void present(){
-        if(r.doc==null)return;int page=r.currentPage();closeSplit();ink.board="";r.slides=!r.slides;
+        if(r.doc==null)return;int page=r.currentPage();closeSplit();blank(0);ink.board="";r.slides=!r.slides;
         r.fling.forceFinished(true);
         a.bar.setVisibility(r.slides?View.GONE:View.VISIBLE);a.status.setVisibility(View.GONE);
         a.getWindow().getDecorView().setSystemUiVisibility(r.slides?5894:0);
@@ -135,16 +138,24 @@ final class Desk {
         int page=r.currentPage();r.slide=page-1;
         ink.board=ink.board.isEmpty()?"white:"+ink.frame(page):"";r.blank=0;r.invalidate();
     }
-    void blank(int mode){r.blank=r.blank==mode?0:mode;r.invalidate();}
+    void blank(int mode){
+        r.blank=r.blank==mode?0:mode;
+        curtain.setBackgroundColor(r.blank==2?Color.WHITE:Color.BLACK);
+        curtain.setVisibility(r.blank==0?View.GONE:View.VISIBLE);
+        if(r.blank!=0)curtain.bringToFront();
+        r.invalidate();
+    }
     boolean back(){
         if(scroll.getVisibility()==0){toggle();return true;}
-        if(!ink.board.isEmpty() || r.blank!=0){ink.board="";r.blank=0;r.invalidate();return true;}
+        if(r.blank!=0){blank(0);return true;}
+        if(!ink.board.isEmpty()){ink.board="";r.invalidate();return true;}
         if(r.slides){present();return true;}
         if(second!=null){closeSplit();return true;}
         return false;
     }
     boolean key(int k,KeyEvent e){
         if(r.doc==null)return false;
+        if(r.blank!=0 && k!=KeyEvent.KEYCODE_B && k!=KeyEvent.KEYCODE_W && k!=KeyEvent.KEYCODE_BACK){blank(0);return true;}
         if(k==KeyEvent.KEYCODE_F5){present();return true;}
         if(k==KeyEvent.KEYCODE_ESCAPE)return back();
         if(k==KeyEvent.KEYCODE_PAGE_DOWN || k==KeyEvent.KEYCODE_DPAD_RIGHT || k==KeyEvent.KEYCODE_MEDIA_NEXT || (r.slides && (k==62 || k==66 || k==20 || k==25))){r.advance(1);return true;}

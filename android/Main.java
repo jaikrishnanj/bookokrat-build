@@ -29,7 +29,11 @@ public class Main extends Activity {
             .setNegativeButton("Cancel",null).show();
     }
     public void onBackPressed(){if(!desk.back())super.onBackPressed();}
-    public boolean onKeyDown(int key,KeyEvent e){return desk.key(key,e)||super.onKeyDown(key,e);}
+    public boolean dispatchKeyEvent(KeyEvent e){
+        if(desk!=null && e.getAction()==KeyEvent.ACTION_DOWN && e.getRepeatCount()==0
+                && desk.key(e.getKeyCode(),e))return true;
+        return super.dispatchKeyEvent(e);
+    }
     protected void onActivityResult(int req,int result,Intent data){
         super.onActivityResult(req,result,data);
         if(result!=RESULT_OK || data==null || data.getData()==null)return;
