@@ -96,11 +96,15 @@ final class Ink {
     void changed(JSONObject before){
         HashSet<String> keys=new HashSet<>(items.keySet());
         for(Iterator<String> i=before.keys();i.hasNext();)keys.add(i.next());
+        boolean dirty=false;
         for(String k:keys){
             JSONObject j=items.get(k);
-            if(!String.valueOf(j).equals(String.valueOf(before.opt(k))))a.store.dirty(k,j);
+            Object old=before.opt(k);
+            if(j==old || String.valueOf(j).equals(String.valueOf(old)))continue;
+            a.store.dirty(k,j);dirty=true;
         }
-        a.store.save();r.invalidate();
+        if(dirty)a.store.save();
+        r.invalidate();
     }
     int frame(int p){
         JSONArray ranges=a.store.book.optJSONArray("frames");
@@ -140,12 +144,15 @@ final class Ink {
         if(marker){p.setAlpha(88);p.setStrokeCap(Paint.Cap.SQUARE);}
         if(k.equals("Lasso")){p.setPathEffect(new DashPathEffect(new float[]{4,3},0));p.setStrokeWidth(1);}
         if(k.contains("Eraser")){p.setColor(0x70848b99);p.setStrokeWidth(12);}
-        Path path=new Path();path.moveTo(x,y);p.setStyle(Paint.Style.STROKE);
+        boolean variable=pencil || fountain || k.equals("Pen");
+        Path path=variable?null:new Path();
+        if(path!=null)path.moveTo(x,y);
+        p.setStyle(Paint.Style.STROKE);
         if(q.length()==3)c.drawPoint(x,y,p);
         Random rand=pencil?new Random(31):null;
         for(int i=3;i<q.length();i+=3){
             float xx=n(q,i),yy=n(q,i+1),pressure=Math.max(.12f,Math.min(1.5f,n(q,i+2)));
-            if(pencil || fountain || k.equals("Pen")){
+            if(variable){
                 float weight=fountain?.3f+pressure*1.6f:.55f+pressure*.65f;
                 p.setStrokeWidth(w*weight);
                 if(pencil){
@@ -158,7 +165,7 @@ final class Ink {
             }else path.lineTo(xx,yy);
             x=xx;y=yy;
         }
-        if(!pencil && !fountain && !k.equals("Pen"))c.drawPath(path,p);
+        if(path!=null)c.drawPath(path,p);
         if(k.equals("Arrow") && q.length()>=6){
             double ang=Math.atan2(y-n(q,1),x-n(q,0));
             for(double off:new double[]{-.48,.48})c.drawLine(x,y,x-(float)Math.cos(ang+off)*w*6,y-(float)Math.sin(ang+off)*w*6,p);
@@ -306,6 +313,8 @@ final class Ink {
         int idx=e.findPointerIndex(pointer);if(idx<0)return true;
         if(e.getToolType(idx)==2 || e.getToolType(idx)==4)blockUntil=SystemClock.uptimeMillis()+350;
 
+        // Pointer transitions for another finger are not new pen samples.
+        if((up || down) && e.getPointerId(i)!=pointer)return true;
         for(int h=0;h<e.getHistorySize();h++)point(e.getHistoricalX(idx,h),e.getHistoricalY(idx,h),e.getHistoricalPressure(idx,h));
         point(e.getX(idx),e.getY(idx),e.getPressure(idx));
         if(up && e.getPointerId(i)==pointer){

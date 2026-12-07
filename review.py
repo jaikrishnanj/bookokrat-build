@@ -30,10 +30,21 @@ class Review:
         self.last = None
         self.index = []
         self.frames = []
-        self.cache = {}
+        self.cache = {};self.source_hashes={}
 
     @contextmanager
     def transaction(self):
+        # The working dictionaries are replaced on entry, not mutated in place.
+        before=self.items,self.tracks,self.pin,self.current
+        try:
+            with self._transaction():
+                yield
+        except Exception:
+            self.items,self.tracks,self.pin,self.current=before
+            raise
+
+    @contextmanager
+    def _transaction(self):
         # Serialize editors and reread the latest Git working copy before merging.
         with self.p.lock, self.lock_dir():
             if self.path.is_symlink(): raise ValueError('Unsafe review path')
@@ -48,7 +59,11 @@ class Review:
             previous=data.get('build')
             if self.hash and self.p.data:
                 if self.experimental:
-                    if previous and previous!=self.hash:leafanchor.relocate(self)
+                    if previous and previous!=self.hash:
+                        if data.get('pdf_sha256')==self.legacy_hash and data.get('sources')==self.scanned_hash:
+                            for item in self.items.values():item['digest']=self.hash
+                        else:leafanchor.relocate(self)
+                    data['pdf_sha256']=self.legacy_hash;data['sources']=self.scanned_hash
                 elif previous is None:
                     for key,item in list(self.items.items()):
                         if item.get('kind') in ('Board','Bookmark') or item.get('digest')==self.legacy_hash:
@@ -77,7 +92,9 @@ class Review:
                 marks=[]
                 for key,a in self.tracks.items():
                     if key not in self.items or self.items[key].get('orphan'):continue
-                    marks.append(dict(id=key,file=a['file'],path=str(self.p.source(a['file'])),row=a['row'],start=a['start'],endcol=a['end'],text=a['text']))
+                    try:path=str(self.p.source(a['file']))
+                    except (ValueError,OSError):continue
+                    marks.append(dict(id=key,file=a['file'],path=path,row=a['row'],start=a['start'],endcol=a['end'],text=a['text']))
                 self.emit(event='anchors',marks=marks)
 
     @contextmanager
@@ -91,6 +108,7 @@ class Review:
     def lines(self,src):
         if src not in self.cache:
             self.cache[src]=src.read_text(errors='replace').splitlines()
+            self.source_hashes[src]=digest('\n'.join(self.cache[src]).encode())
         return self.cache[src]
 
     def scan(self):
@@ -149,11 +167,12 @@ class Review:
 
     def refresh(self):
         if self.last==self.p.rev:return
-        self.cache.clear();self.position.cache_clear()
+        self.cache.clear();self.source_hashes.clear();self.position.cache_clear()
         self.reference=None;self.measured={};self.warned=False
         self.legacy_hash=digest(self.p.data or b'')
         self.hash=digest((self.legacy_hash+repr(self.p.stamp)).encode())
         self.scan()
+        self.scanned_hash=digest(repr(sorted((str(k),v) for k,v in self.source_hashes.items())).encode())
         if self.p.data:
             with self.transaction():
                 self.p.check(self.p.rev)
@@ -167,6 +186,7 @@ class Review:
                 self.p.check(req['rev'])
                 if req['key']!=self.key:raise ValueError('Different project')
                 with self.transaction():
+                    pending=[]
                     for k,item in req['changes'].items():
                         if not re.fullmatch('[a-zA-Z0-9_-]{1,80}',k):raise ValueError('Invalid ID')
                         if item is None:self.items.pop(k,None);self.tracks.pop(k,None);continue
@@ -174,16 +194,26 @@ class Review:
                         if len(pts)<3 or len(pts)%3 or any(not isinstance(x,(int,float)) or abs(x)>1e6 for x in pts):raise ValueError('Invalid stroke')
                         # A delayed offline upload must not resurrect old ink.
                         if item.get('digest')!=self.hash:
-                            if item.get('kind') not in ('Board','Bookmark'):continue
+                            if item.get('kind') not in ('Board','Bookmark'):
+                                if not self.experimental:continue
+                                if not item.get('board'):
+                                    # Never overwrite a relocated mark with obsolete coordinates.
+                                    if k in self.items:continue
+                                    item.update(orphan=True,digest=self.hash)
+                                    self.items[k]=item
+                                    continue
                             item['digest']=self.hash
                         if item.get("kind")=="Note" and not item.get("board") and not item.get("anchor"):
                             self.anchor(item)
                         if self.experimental and not item.get('board') and item.get('kind') not in ('Board','Bookmark'):
                             old=self.items.get(k,{})
-                            if old.get('pts')!=pts or old.get('page')!=item['page']:
+                            if old.get('pts')!=pts or old.get('page')!=item['page'] or (old.get('orphan') and not item.get('orphan')):
                                 self.tracks.pop(k,None)
-                                leafanchor.bind(self,k,item)
+                                pending.append(leafanchor.candidates(self,k,item))
                         self.items[k]=item
+                    if pending:
+                        leafanchor.measure(self,[span for args in pending for span in args[-1]])
+                        for args in pending:leafanchor.bind(self,*args)
                     self.p.check(req['rev'])
             result=dict(key=self.key,digest=self.hash,items=self.items,index=self.index,frames=self.frames,version=self.version)
             if self.experimental:

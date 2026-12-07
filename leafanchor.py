@@ -1,5 +1,5 @@
 """Optional, verified pdfTeX position probes. No writes to the input tree."""
-import os, re, subprocess, tempfile, hashlib, shutil, json
+import threading, os, re, subprocess, tempfile, hashlib, shutil, json
 from pathlib import Path
 from collections import defaultdict
 
@@ -14,13 +14,21 @@ def command(args,wd,env):
 
 def verify(pdf,wd,env):
     # Compare the complete raster stream, including page sizes and page count.
-    with tempfile.TemporaryFile() as out:
-        subprocess.run(['pdftoppm','-r','108','-gray',str(pdf)],cwd=wd,env=env,
-                       stdout=out,stderr=subprocess.PIPE,timeout=45,check=True)
-        if not out.tell():raise ValueError('empty raster')
-        out.seek(0);h=hashlib.sha256()
-        for chunk in iter(lambda:out.read(262144),b''):h.update(chunk)
-        return h.digest()
+    args=['pdftoppm','-r','108','-gray',str(pdf)]
+    with subprocess.Popen(args,cwd=wd,env=env,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL) as proc:
+        timer=threading.Timer(45,proc.kill)
+        timer.start()
+        try:
+            h=hashlib.sha256()
+            size=0
+            for chunk in iter(lambda:proc.stdout.read(262144),b''):
+                h.update(chunk);size+=len(chunk)
+            if proc.wait():raise subprocess.CalledProcessError(proc.returncode,args)
+            if not size:raise ValueError('empty raster')
+            return h.digest()
+        finally:
+            timer.cancel()
+            if proc.poll() is None:proc.kill()
 
 def probe(review,spans):
     root=review.p.root
@@ -90,7 +98,7 @@ def resolve(r,key,a):
     except (ValueError,OSError):return
     lines=r.lines(src)
     hint=r.moves.get(key)
-    if hint and hint['file']==a['file'] and hint.get('hash')==sha('\n'.join(lines).encode()):
+    if hint and hint['file']==a['file'] and hint.get('hash')==r.source_hashes[src]:
         if hint.get('lost'):return
         n,x,u=hint['row'],hint['start'],hint['end']
         if 0<=n<len(lines) and lines[n][x:u]==a['text']:return src,n,x,u
@@ -108,7 +116,7 @@ def resolve(r,key,a):
     hits.sort(reverse=True)
     if hits and hits[0][0]>0 and (len(hits)==1 or hits[0][0]>hits[1][0]):return hits[0][1]
 
-def bind(r,key,item):
+def candidates(r,key,item):
     pts=item['pts'];xs,ys=pts[::3],pts[1::3]
     x=(min(xs)+max(xs))/2;y=(min(ys)+max(ys))/2
     page=item['page'];spans=[]
@@ -130,7 +138,10 @@ def bind(r,key,item):
                     if line[:m.start()].count('$')%2:continue
                     spans.append((src,n,*m.span()))
         except (OSError,ValueError,KeyError,subprocess.SubprocessError):pass
-    measure(r,spans)
+    return key,item,x,y,explicit,spans
+
+def bind(r,key,item,x,y,explicit,spans):
+    page=item['page'];pts=item['pts']
     choices=[]
     for k in spans:
         box=r.measured.get(k)
@@ -155,7 +166,7 @@ def relocate(r):
             item['digest']=r.hash;continue
         k=spans.get(key);box=r.measured.get(k)
         if not box:
-            item['orphan']=True;continue
+            item.update(orphan=True,digest=r.hash);continue
         a=r.tracks[key];a.update(describe(r,k))
         page,l,b,u=box
         dx=(l+u)/2-a['origin'][0];dy=b-a['origin'][1]

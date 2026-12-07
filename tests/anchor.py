@@ -55,3 +55,32 @@ with tempfile.TemporaryDirectory() as td:
         assert p.pdf.read_bytes()==original_pdf and chapter.read_text()==source
     finally:la.HEADER=header
     print('PASS: altered typesetting rejected, original files unchanged')
+
+    # A rejected upload must not leak earlier edits from its batch.
+    r=review();b=r.book()
+    try:
+        r.book(dict(rev=p.rev,key=r.key,changes={'circle':None,'bad id':None}))
+        raise AssertionError('invalid ID accepted')
+    except ValueError:pass
+    assert 'circle' in r.book()['items'] and 'circle' in r.tracks
+    # A late stroke cannot safely be shown at its former coordinates.
+    late=circle(220,260);late['digest']='previous'
+    sheet=dict(late,board='sheet')
+    result=r.book(dict(rev=p.rev,key=r.key,changes={'late':late,'scratch':sheet}))
+    assert result['items']['late']['orphan']
+    assert result['items']['scratch']['digest']==b['digest']
+    assert not result['items']['scratch'].get('orphan')
+    print('PASS: atomic rejection and late PDF and scratch strokes')
+    # Reuse verified positions only on a byte-identical PDF and identical source.
+    import unittest.mock as mock
+    st=p.pdf.stat()
+    os.utime(p.pdf,ns=(st.st_atime_ns,st.st_mtime_ns+10000000))
+    p.update(True)
+    with mock.patch.object(la,'probe',side_effect=AssertionError('redundant probe')):
+        b=r.book()
+        assert b['anchors']['circle']=='sentence'
+    with mock.patch.object(la,'probe',wraps=la.probe) as probe:
+        batch={str(i):dict(circle(233.54,259.5),digest=b['digest']) for i in range(8)}
+        out=r.book(dict(rev=p.rev,key=r.key,changes=batch))
+        assert probe.call_count==1 and all(out['anchors'][k]=='sentence' for k in batch)
+    print('PASS: identical rebuild reused; eight simultaneous marks verified in one probe')

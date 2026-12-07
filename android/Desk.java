@@ -387,7 +387,8 @@ final class Desk {
         if(!ink.chosen.isEmpty()){
             String k=ink.chosen;ink.chosen="";if(!ink.items.containsKey(k))return;
             JSONObject old=ink.all(),j=copy(ink.items.get(k));ink.remember();
-            put(j,"page",i+1);put(j,"pts",Ink.translate(j.optJSONArray("pts"),px-x(j),py-y(j)));
+            RectF bounds=Ink.bounds(j.optJSONArray("pts"));
+            put(j,"page",i+1);put(j,"pts",Ink.translate(j.optJSONArray("pts"),px-bounds.centerX(),py-bounds.centerY()));
             j.remove("word");j.remove("geometry");j.remove("anchor");j.remove("rendered");j.remove("orphan");put(j,"digest",a.store.digest());ink.items.put(k,j);ink.changed(old);return;
         }
         for(Map.Entry<String,JSONObject> e:ink.items.entrySet()){
@@ -493,7 +494,8 @@ final class Desk {
                 int w=wide?r.getWidth()/2-2:-1,h=wide?-1:r.getHeight()/2-2;
                 r.setLayoutParams(new FrameLayout.LayoutParams(w,h,Gravity.TOP|Gravity.LEFT));
                 a.stage.addView(second,1,new FrameLayout.LayoutParams(w,h,Gravity.BOTTOM|Gravity.RIGHT));
-                second.post(()->{if(second!=null){second.install(d);second.go(page);}else d.close();});
+                Reader pane=second;
+                a.ui.post(()->{if(second==pane && !a.isDestroyed()){pane.install(d);pane.go(page);}else d.close();});
             });}catch(Exception e){a.ui.post(()->a.toast("Cannot open second view"));}
         });
     }

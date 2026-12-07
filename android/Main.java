@@ -158,10 +158,10 @@ public class Main extends Activity {
         poll();
     }
     void toast(String s){ Toast.makeText(this,s,Toast.LENGTH_SHORT).show(); }
-    void message(String s){status.setText(s);status.setVisibility(s.isEmpty() || paper.slides?View.GONE:View.VISIBLE);}
+    void message(String s){if(!s.contentEquals(status.getText()))status.setText(s);status.setVisibility(s.isEmpty() || paper.slides?View.GONE:View.VISIBLE);}
     protected void onStart(){super.onStart();active=true;store.flush();poll();}
     protected void onStop(){paper.savePosition();store.flush();active=false; ui.removeCallbacks(tick);super.onStop();}
-    protected void onDestroy(){ui.removeCallbacks(desk.hideFeedback);desk.extras.clearSearch();desk.extras.closeProjection();active=false;ui.removeCallbacks(store.push);net.shutdown();paper.clear();render.shutdown();store.disk.shutdown();super.onDestroy();}
+    protected void onDestroy(){ui.removeCallbacks(desk.hideFeedback);desk.extras.clearSearch();desk.extras.closeProjection();active=false;ui.removeCallbacks(store.push);net.shutdown();desk.closeSplit();paper.clear();render.shutdown();store.disk.shutdown();super.onDestroy();}
     final Runnable tick=this::poll;
 
     // Only contact a literal loopback address, without proxies, cookies or redirects.
@@ -193,12 +193,18 @@ public class Main extends Activity {
             return bytes.toString("UTF-8");
         } finally {c.disconnect();}
     }
+    // A completed download must wait for pen-up, not discard and download again.
+    void afterStroke(String code,Runnable apply){
+        if(!isDestroyed() && active && code.equals(pair) && paper.ink.pointer>=0){
+            ui.postDelayed(()->afterStroke(code,apply),80);
+        }else apply.run();
+    }
     void poll(){
         ui.removeCallbacks(tick);
         if(!active || busy || pair.isEmpty()) return;
         busy=true; final String code=pair, old=rev;
         final int version=store.book.optInt("version",-1), gen=store.generation;
-        final String oldKey=store.key;
+        final String oldKey=store.key, oldDigest=store.digest();
         final int visible=paper.currentPage()-1, width=paper.getWidth();
         net.execute(()->{
             try{
@@ -218,21 +224,25 @@ public class Main extends Activity {
                         if(k.equals(oldKey) && width>0)doc.warm(visible,width);
                         File target=store.path(k,".pdf");
                         if(target.exists()){
-                            JSONObject prior=local==null?Store.read(store.path(k,".json")):local;
-                            JSONObject pb=prior.optJSONObject("book");
-                            if((pb==null || !pb.optString("digest").equals(data.optString("digest"))) && !target.renameTo(store.path(k,".prev")))throw new IOException("Cannot retain previous PDF");
+                            JSONObject pb=local==null?null:local.optJSONObject("book");
+                            String priorDigest=pb==null?oldDigest:pb.optString("digest");
+                            if(!priorDigest.equals(data.optString("digest")) && !target.renameTo(store.path(k,".prev")))throw new IOException("Cannot retain previous PDF");
                         }
-                        if(!tmp.renameTo(target))throw new IOException("Cannot cache PDF");
+                        if(!tmp.renameTo(target)){
+                            if(!target.exists())store.path(k,".prev").renameTo(target);
+                            throw new IOException("Cannot cache PDF");
+                        }
+                    }catch(Exception failure){
+                        if(doc!=null)doc.close();
+                        throw failure;
                     }finally{tmp.delete();}
                 }
                 Reader.Doc next=doc;
-                ui.post(()->{
-                    if(code.equals(pair) && !isDestroyed() && next!=null && paper.ink.pointer>=0){
-                        next.close();again(400);return;
-                    }
+                Runnable apply=()->{
                     if(code.equals(pair) && !isDestroyed()){
-                        title.setText(s.optString("name"));count.setAlpha(1);count.setContentDescription(null);
-                        if(store.changes.length()>0 && !store.sending)store.flush();
+                        if(!s.optString("name").contentEquals(title.getText()))title.setText(s.optString("name"));
+                        if(count.getAlpha()!=1){count.setAlpha(1);count.setContentDescription(null);}
+                        if(!changed && store.changes.length()>0 && !store.sending)store.flush();
                         message(id.isEmpty()?"Waiting for compilation…":"");
                         if(next!=null){
                             boolean restore=paper.doc==null || !store.key.equals(k);
@@ -247,6 +257,10 @@ public class Main extends Activity {
                         }
                     }else if(next!=null) next.close();
                     again(350);
+                };
+                ui.post(()->{
+                    if(next!=null || s.optJSONObject("jump")!=null && !seen.equals(s.optJSONObject("jump").optString("id")))afterStroke(code,apply);
+                    else apply.run();
                 });
             }catch(Exception e){
                 ui.post(()->{

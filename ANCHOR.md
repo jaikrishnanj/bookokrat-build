@@ -1,4 +1,4 @@
-# LeafAnchor — Leaf 1.3
+# LeafAnchor — Leaf 1.3.1
 
 Install in Termux (with an existing Leaf and pdfLaTeX setup):
 
@@ -43,7 +43,9 @@ ranges, nearby text and original ink coordinates in the experimental review.
 After a restart it tries to recover the source span from that context. If
 verification or matching fails, check Corrections & unmatched ink. Unverified
 marks can remain visible until recompilation but are not guaranteed to follow
-edits. Scratch ink stays on the scratch page. Changing the actual target,
+edits. Scratch ink stays on the scratch page. New PDF marks arriving after a rebuild
+are retained as unmatched rather than drawn at potentially wrong coordinates.
+Use Reattach at next tap to centre a mark on its target. Changing the actual target,
 splitting it across lines, repeated macro expansion, cross-file moves,
 overlays, verbatim, special build tools and complex math are not reliable.
 A single incompatible probe may invalidate the batch. Use a normal pdfLaTeX

@@ -12,15 +12,16 @@ final class Store {
     String key="",remote="",fileName="";
     JSONObject book=new JSONObject(),changes=new JSONObject();
     boolean sending;
+    long nextRetry;
     int generation;
     Store(Main a){this.a=a;}
     String digest(){return book.optString("digest");}
     File path(String k,String ext){if(!k.matches("[0-9a-f]{64}"))throw new IllegalArgumentException();return new File(a.getFilesDir(),k+ext);}
-    static void write(File f,byte[] bytes)throws IOException{
+    static synchronized void write(File f,byte[] bytes)throws IOException{
         AtomicFile af=new AtomicFile(f);FileOutputStream out=af.startWrite();
         try{out.write(bytes);af.finishWrite(out);}catch(IOException e){af.failWrite(out);throw e;}
     }
-    static JSONObject read(File f)throws Exception{
+    static synchronized JSONObject read(File f)throws Exception{
         try{return checked(f);}
         catch(Exception bad){
             for(String suffix:new String[]{".bak1",".bak2"}){
@@ -31,12 +32,15 @@ final class Store {
         }
     }
     static JSONObject checked(File f)throws Exception{
-        if(!f.exists())return new JSONObject();
+        if(!f.exists()){
+            if(new File(f.getPath()+".bak1").exists() || new File(f.getPath()+".bak2").exists())throw new FileNotFoundException();
+            return new JSONObject();
+        }
         JSONObject value=new JSONObject(new String(new AtomicFile(f).readFully(),StandardCharsets.UTF_8));
         value.getJSONObject("book").getJSONObject("items");
         return value;
     }
-    static void snapshot(File f,byte[] bytes)throws IOException{
+    static synchronized void snapshot(File f,byte[] bytes)throws IOException{
         File recent=new File(f.getPath()+".bak1"),older=new File(f.getPath()+".bak2");
         if(f.exists()){
             try{
@@ -70,7 +74,7 @@ final class Store {
     }
     final Runnable push=this::flush;
     void flush(){
-        if(changes.length()==0 || sending || a.pair.isEmpty() || !key.equals(remote) || a.rev.isEmpty() || a.net.isShutdown())return;
+        if(android.os.SystemClock.uptimeMillis()<nextRetry || changes.length()==0 || sending || a.pair.isEmpty() || !key.equals(remote) || a.rev.isEmpty() || a.net.isShutdown())return;
         String pair=a.pair,k=key,rev=a.rev;
         JSONObject batch=Ink.copy(changes);
         String body=Ink.obj("key",k,"rev",rev,"changes",batch).toString();
@@ -90,6 +94,7 @@ final class Store {
                     }
                 });
             }catch(Exception e){a.ui.post(()->{sending=false;
+                nextRetry=android.os.SystemClock.uptimeMillis()+2900;
                 if(a.active && key.equals(k) && !a.desk.checking.isEmpty())a.desk.chip("Anchor pending · retrying",0xee344b50,0);
                 if(a.active)a.ui.postDelayed(push,3000);});}
         });
@@ -104,6 +109,7 @@ final class Store {
     }
     void install(String k,String name,JSONObject next,JSONObject local){
         if(!key.equals(k)){
+            nextRetry=0;
             changes=local.optJSONObject("changes");if(changes==null)changes=new JSONObject();
             key=k;
         }
@@ -133,6 +139,7 @@ final class Store {
             try{
                 java.security.MessageDigest md=java.security.MessageDigest.getInstance("SHA-256");
                 File tmp=File.createTempFile("import",".pdf",a.getCacheDir());
+                try{
                 try(InputStream in=a.getContentResolver().openInputStream(uri);OutputStream o=new FileOutputStream(tmp)){
                     byte[] buf=new byte[32768];int n;while((n=in.read(buf))!=-1){o.write(buf,0,n);md.update(buf,0,n);}
                 }
@@ -146,6 +153,7 @@ final class Store {
                 File meta=path(k,".json");
                 if(!meta.exists())write(meta,Ink.obj("book",Ink.obj("items",new JSONObject(),"digest",k),"name",name).toString().getBytes("UTF-8"));
                 a.ui.post(()->{if(a.pair.isEmpty() && !a.isDestroyed())offline(k);});
+                }finally{tmp.delete();}
             }catch(Exception e){a.ui.post(()->a.toast("Cannot import this PDF"));}
         });
     }
