@@ -200,6 +200,7 @@ final class Reader extends View {
                 }return true;
             }
             public void onLongPress(MotionEvent e){
+                if(e.getToolType(0)!=MotionEvent.TOOL_TYPE_STYLUS || !ink.tool.equals("Hand"))return;
                 if(doc!=null && !secondary && !canvasMode() && !multi){
                     int i=pageAt(e.getY());app.desk.near(i+1,(e.getX()-left(i))/scales[i],(e.getY()-pageY(i)+dy)/scales[i]);
                 }
@@ -300,12 +301,21 @@ final class Reader extends View {
         }
     }
     float downX,downY;
+    private boolean rejectedTouch;
     public boolean onTouchEvent(MotionEvent e){
         if(doc==null)return true;
+        int action=e.getActionMasked();
+        if(action==MotionEvent.ACTION_DOWN){
+            rejectedTouch=e.getToolType(0)==MotionEvent.TOOL_TYPE_FINGER &&
+                (e.getTouchMajor(0)>app.dp(38) || android.os.SystemClock.uptimeMillis()<ink.blockUntil);
+        }
         if(!secondary && ink.touch(e)){
+            // Ignore any remaining palm contacts after the pen lifts.
+            if(ink.pointer>=0)rejectedTouch=true;
             if(e.getActionMasked()==MotionEvent.ACTION_DOWN && ink.pointer>=0)requestUnbufferedDispatch(e);
             return true;
         }
+        if(rejectedTouch)return true;
         if(canvasMode()){
             if(e.getActionMasked()==0){downX=e.getX();downY=e.getY();}
             if(e.getActionMasked()==1){

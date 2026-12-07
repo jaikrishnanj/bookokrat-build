@@ -1,6 +1,6 @@
 # Leaf 1.1 · Android PDF preview for Neovim in Termux
 
-Companion 1.3 clears annotations on every new PDF build. Export a copy before recompiling to keep them.
+LeafAnchor is enabled by default. See ANCHOR.md for matching and recovery. Use :LeafAnchor off for the old clear-on-recompile mode.
 
 See [REVIEW.md](REVIEW.md) for annotation, presentation, export and offline instructions.
 Install the signed Leaf.apk on Android 9 or newer. Run the following in Termux Launcher with a working LaTeX installation. This assumes the companion archive is in Downloads.
@@ -34,7 +34,7 @@ If you already compile with VimTeX or another watcher, Leaf starts automatically
 
 Leaf follows Android light and dark mode while retaining original PDF colours. In **Leaf → Document view & export**, choose **Dark PDF pages** for inverted reading colours or **Auto-hide toolbar** to hide tools as you scroll down. Scroll up or tap once to bring them back. Exports, scratch paper and presentations keep their original colours.
     
-Double-tap for inverse SyncTeX at any zoom. Hold the page number to toggle width. Leaf → Remove all annotations clears ink and notes, including on scratch pages, in one undoable action. Bookmarks and pages remain. Android Back retraces jumps. On Android 15+, tap internal PDF links to jump directly. Text search retries compatibility forms, ligatures, spaced symbols and line-break hyphenation when a page has no literal hits; it needs searchable text and Android-provided match bounds. Hold the primary or secondary stylus button before touching down for eraser or laser, if supported. Leaf remembers the last writing settings. Two private on-device review snapshots provide recovery when the current JSON is unreadable. Keep the project's .leaf.json in your own backups too.
+Double-tap for inverse SyncTeX at any zoom. Hold the page number to toggle width. Leaf → Remove all annotations clears ink and notes, including on scratch pages, in one undoable action. Bookmarks and pages remain. Android Back retraces jumps. On Android 15+, tap internal PDF links to jump directly. Text search retries compatibility forms, ligatures, spaced symbols and line-break hyphenation when a page has no literal hits; it needs searchable text and Android-provided match bounds. Hold the primary or secondary stylus button before touching down for eraser or laser, if supported. Leaf remembers the last writing settings. Two private on-device review snapshots provide recovery when the current JSON is unreadable. Keep the project's .leafanchor.json in your own backups too.
 
 Opening a TeX buffer automatically starts Leaf once per project detected by VimTeX (otherwise once per Neovim session). Set `vim.g.leaf_auto = 0` to disable this or `vim.g.leaf_auto_open = 0` to start the connection silently. The viewer defaults to cropped content fit to width; pinch inward or Ctrl-wheel down to restore margins, or long-press the page count.
 

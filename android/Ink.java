@@ -284,7 +284,7 @@ final class Ink {
             if(!stylus && (SystemClock.uptimeMillis()<blockUntil || (t==1 && e.getTouchMajor(i)>a.dp(38))))return true;
             if(!stylus && (!finger || (e.getMetaState()&KeyEvent.META_CTRL_ON)!=0))return false;
             if(tool.equals("Hand") && t!=4 && (e.getButtonState()&(MotionEvent.BUTTON_STYLUS_PRIMARY|MotionEvent.BUTTON_STYLUS_SECONDARY))==0)return false;
-            if(stylus)blockUntil=SystemClock.uptimeMillis()+180;
+            if(stylus)blockUntil=SystemClock.uptimeMillis()+350;
             if(hidden && !tool.equals("Laser")){hidden=false;if(a.desk!=null)a.desk.bar();}
             r.fling.forceFinished(true);
             page=r.pageAt(e.getY(i))+1;
@@ -304,7 +304,7 @@ final class Ink {
             r.invalidate();return true;
         }
         int idx=e.findPointerIndex(pointer);if(idx<0)return true;
-        if(e.getToolType(idx)==2 || e.getToolType(idx)==4)blockUntil=SystemClock.uptimeMillis()+180;
+        if(e.getToolType(idx)==2 || e.getToolType(idx)==4)blockUntil=SystemClock.uptimeMillis()+350;
 
         for(int h=0;h<e.getHistorySize();h++)point(e.getHistoricalX(idx,h),e.getHistoricalY(idx,h),e.getHistoricalPressure(idx,h));
         point(e.getX(idx),e.getY(idx),e.getPressure(idx));

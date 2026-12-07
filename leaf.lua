@@ -1,6 +1,9 @@
 -- Place next to leaf.py in stdpath('config')/plugin.
 if vim.g.loaded_leaf then return end
 vim.g.loaded_leaf = true
+if vim.g.leaf_anchor == nil then vim.g.leaf_anchor = 1 end
+-- Leaf opens the project itself; avoid VimTeX launching Android's generic viewer.
+if vim.g.leaf_auto ~= 0 then vim.g.vimtex_view_automatic = 0 end
 local dir = vim.fn.fnamemodify(debug.getinfo(1, 'S').source:sub(2), ':p:h')
 local job, session, pending, lastwin
 local watcher, master, projectRoot
@@ -232,7 +235,7 @@ vim.api.nvim_create_user_command('LeafAnchor',function(a)
   if a.args~='on' and a.args~='off' then return note('Use :LeafAnchor on or :LeafAnchor off') end
   vim.g.leaf_anchor=a.args=='on' and 1 or 0
   start('',false,false,true)
-  note('Experimental anchors '..a.args)
+  note('Anchors '..a.args)
 end,{nargs=1})
 vim.api.nvim_create_user_command('LeafPin',function(a)
   if not job or vim.g.leaf_anchor~=1 then return note('Run :LeafAnchor on first') end

@@ -6,7 +6,7 @@ Use the existing Leaf 1.1 APK. Update the Termux companion and restart Neovim. E
 
 1. Open your usual main.tex in Neovim. In Leaf, write with the stylus. Fingers scroll, pinch, and double-tap to return to the source. A broad touch and touches immediately following pen contact are suppressed. If your stylus appears as a finger, enable **Allow finger drawing** in the Leaf menu.
 2. Use the icons beside the page number. Swipe the toolbar sideways for more icons, hold one for its name, or tap the three dots for more tools. Tap **Leaf** for the document menu.
-3. Choose **Note**, touch a line, type a correction and save. Tap a pin with a finger for its actions. **Notes** lists open, resolved and unmatched corrections. **Jump to Neovim** opens the matched source. You can also long-press a line with a finger to add a correction or open a scratchboard.
+3. Choose **Note**, touch a line, type a correction and save. Tap a pin with a finger for its actions. **Notes** lists open, resolved and unmatched corrections. **Jump to Neovim** opens the matched source. You can also long-press a line with the stylus in Hand mode to add a correction or open a scratchboard.
 4. In Neovim use `:LeafCorrections`, `:LeafNext`, `:LeafPrev`, and `:LeafResolve`. These navigate typed corrections, not individual pen strokes. Mark a correction resolved when you have fixed it. Save and recompile as usual. Use `\lv` to return to the PDF.
 5. When done, use **Leaf → Document view & export → Export annotated PDF** and pick a fresh filename. This creates a flattened copy with rasterized PDF pages, permanent marks, open notes and associated scratch pages. The editable review remains separate. Temporary ink, laser trails, resolved notes and unmatched marks are excluded.
 
@@ -45,7 +45,7 @@ Keep the Beamer .nav beside the PDF for frame grouping. Temporary ink follows ov
 
 ## Keeping reviews safe
 
-Editable notes and ink are stored in the project .leaf.json for the current PDF build. Reopening that build preserves annotations. Replacing or rewriting the PDF clears ink, highlights and notes, including scratch-page ink. Scratch sheets and bookmarks stay. Old offline strokes are discarded on reconnection to a newer build.
+By default LeafAnchor tracks marks across builds (see ANCHOR.md). With :LeafAnchor off, editable notes and ink are stored in the project .leaf.json for the current PDF build. Reopening that build preserves annotations. Replacing or rewriting the PDF clears ink, highlights and notes, including scratch-page ink. Scratch sheets and bookmarks stay. Old offline strokes are discarded on reconnection to a newer build.
 
 To preserve a marked-up copy, choose Leaf → Document view & export → Export annotated PDF before recompiling. Pick a different filename; Leaf exports a flattened copy. It never modifies the compiler output.
 

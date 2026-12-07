@@ -1,4 +1,4 @@
-# LeafAnchor — experimental companion for Leaf 1.1
+# LeafAnchor — Leaf 1.3
 
 Install in Termux (with an existing Leaf and pdfLaTeX setup):
 
@@ -6,11 +6,11 @@ Install in Termux (with an existing Leaf and pdfLaTeX setup):
     tar -xzf ~/storage/downloads/LeafAnchor.tar.gz -C ~
     bash ~/LeafAnchor/install.sh
 
-Restart Neovim. Open the master TeX file, compile with SyncTeX and run
-:LeafAnchor on. Wait for Leaf to reconnect before drawing. To enable it at
-every start put vim.g.leaf_anchor = 1 in init.lua before plugins load.
-:LeafAnchor off returns to normal mode. These switches apply to the current
-Neovim session. Use one editor per project.
+Restart Neovim and open the master TeX file. Anchoring starts automatically.
+VimTeX automatic viewer launch is disabled when Leaf auto-starts.
+Use :LeafAnchor off for legacy mode or set vim.g.leaf_anchor = 0 in init.lua.
+Use Leaf → Insert scratch page here. Finger holds no longer open a dialog.
+For a location-specific scratchboard, hold the stylus in Hand mode.
 
 Experimental reviews use main.leafanchor.json next to main.tex and their own
 Leaf document ID. Old annotations remain in normal mode; they are not imported.

@@ -64,7 +64,7 @@ with tempfile.TemporaryDirectory() as td:
     am.chmod(0o700)
     env=dict(os.environ,PATH=td+':'+os.environ['PATH'])
     p=sp.Popen(['nvim','--headless','-u','NONE','-i','NONE','--embed',
-        'main.tex','-c','filetype on','-c','set ft=tex','-c','source '+str(base/'leaf.lua')],env=env,stdin=sp.PIPE,stdout=sp.PIPE,bufsize=0)
+        'main.tex','-c','let g:leaf_anchor=0','-c','filetype on','-c','set ft=tex','-c','source '+str(base/'leaf.lua')],env=env,stdin=sp.PIPE,stdout=sp.PIPE,bufsize=0)
     unpacker=msgpack.Unpacker(p.stdout,raw=False,read_size=1)
     expr("1")
     try:
