@@ -53,6 +53,8 @@ final class SurfaceStyle {
             case "partial eraser":return "partial";
             case "pen":case "highlighter":case "eraser":case "laser":case "line":case "arrow":case "pencil":case "fountain":case "hand":case "lasso":case "note":return s;
         }
+        if(s.contains("toolbar"))return "sliders";
+        if(s.contains("pdf pages"))return "screen";
         if(s.contains("timer"))return "temporary";
         if(s.contains("ink"))return "pen";
         if(s.contains("screen"))return "screen";
@@ -106,6 +108,7 @@ final class SurfaceStyle {
         boolean side=home && width>=a.dp(650);
         w.setGravity(side?Gravity.START|Gravity.CENTER_VERTICAL:Gravity.CENTER);
         WindowManager.LayoutParams lp=w.getAttributes();lp.x=side?a.dp(14):0;w.setAttributes(lp);
-        dialog.show();w.setLayout(Math.min(a.dp(414),width-a.dp(24)),Math.min(height-a.dp(32),a.dp(96+names.length*58+(home?44:0))));
+        panel.setAlpha(.4f);panel.setTranslationY(a.dp(8));
+        dialog.show();panel.animate().alpha(1).translationY(0).setDuration(145).start();w.setLayout(Math.min(a.dp(414),width-a.dp(24)),Math.min(height-a.dp(32),a.dp(96+names.length*58+(home?44:0))));
     }
 }

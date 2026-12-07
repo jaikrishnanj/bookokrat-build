@@ -121,10 +121,14 @@ final class Ink {
         for(int i=3;i<q.length();i+=3)b.union(n(q,i),n(q,i+1));
         return b;
     }
-    static void drawStroke(Canvas c,JSONObject j,Paint p){
+    static void drawStroke(Canvas c,JSONObject j,Paint p){drawStroke(c,j,p,false);}
+    static void drawStroke(Canvas c,JSONObject j,Paint p,boolean night){
         JSONArray q=j.optJSONArray("pts");if(q==null || q.length()<3)return;
         String k=j.optString("kind");float w=(float)j.optDouble("size",1.6);
         p.reset();p.setAntiAlias(true);p.setColor(j.optInt("color",Color.BLUE));
+        if(night && Color.luminance(p.getColor())<.23f){
+            int rgb=p.getColor();p.setColor(Color.rgb(130+Color.red(rgb)/2,130+Color.green(rgb)/2,130+Color.blue(rgb)/2));
+        }
         p.setStrokeJoin(Paint.Join.ROUND);p.setStrokeCap(Paint.Cap.ROUND);p.setStrokeWidth(w);
         float x=n(q,0),y=n(q,1);
         if(k.equals("Note")){
@@ -164,13 +168,13 @@ final class Ink {
         if(!hidden)for(Map.Entry<String,JSONObject> e:items.entrySet()){
             JSONObject j=e.getValue();if(!visible(j,p,sheet))continue;
             boolean sel=selected.contains(e.getKey());
-            c.save();if(sel && moving)c.translate(mx,my);drawStroke(c,j,pen);
+            c.save();if(sel && moving)c.translate(mx,my);drawStroke(c,j,pen,r.nightPaper && !r.canvasMode());
             if(sel){
                 RectF b=bounds(j.optJSONArray("pts"));b.inset(-3,-3);pen.reset();pen.setColor(0xff168471);
                 pen.setStyle(Paint.Style.STROKE);pen.setStrokeWidth(.8f);c.drawRect(b,pen);
             }c.restore();
         }
-        if(!hidden)for(JSONObject j:temp)if(visible(j,p,sheet))drawStroke(c,j,pen);
+        if(!hidden)for(JSONObject j:temp)if(visible(j,p,sheet))drawStroke(c,j,pen,r.nightPaper && !r.canvasMode());
         long now=SystemClock.uptimeMillis();
         for(Iterator<Trail> it=trails.iterator();it.hasNext();){
             Trail t=it.next();float remain=1-(now-t.lift)/(float)FADE;
@@ -180,7 +184,7 @@ final class Ink {
             }
         }
         if(live!=null && page==p && !moving && sheet.equals(live.optString("board"))){
-            if(beam!=null)shine(c,beam,1);else drawStroke(c,live,pen);
+            if(beam!=null)shine(c,beam,1);else drawStroke(c,live,pen,r.nightPaper && !r.canvasMode());
         }
     }
     static float distance(float x,float y,JSONArray q){
@@ -279,7 +283,8 @@ final class Ink {
             int t=e.getToolType(i);boolean stylus=t==2 || t==4;
             if(!stylus && (SystemClock.uptimeMillis()<blockUntil || (t==1 && e.getTouchMajor(i)>a.dp(38))))return true;
             if(!stylus && (!finger || (e.getMetaState()&KeyEvent.META_CTRL_ON)!=0))return false;
-            if(tool.equals("Hand") && t!=4)return false;
+            if(tool.equals("Hand") && t!=4 && (e.getButtonState()&(MotionEvent.BUTTON_STYLUS_PRIMARY|MotionEvent.BUTTON_STYLUS_SECONDARY))==0)return false;
+            if(stylus)blockUntil=SystemClock.uptimeMillis()+180;
             if(hidden && !tool.equals("Laser")){hidden=false;if(a.desk!=null)a.desk.bar();}
             r.fling.forceFinished(true);
             page=r.pageAt(e.getY(i))+1;

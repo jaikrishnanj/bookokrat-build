@@ -150,6 +150,21 @@ final class Extras {
         progress.setButton(DialogInterface.BUTTON_NEGATIVE,"Cancel",(x,i)->clearSearch());progress.setOnCancelListener(x->clearSearch());
         progress.show();scan(d,query,0,gen,progress);
     }
+    // Map folded characters back to their original UTF-16 offsets for native bounding boxes.
+    static String fold(String text,ArrayList<Integer> offsets){
+        StringBuilder out=new StringBuilder();
+        for(int i=0;i<text.length();){
+            int at=i,cp=text.codePointAt(i);i+=Character.charCount(cp);
+            if(cp==0xad || Character.isWhitespace(cp) || Character.isSpaceChar(cp))continue;
+            if((cp=='-' || cp==0x2010) && i<text.length() && (text.charAt(i)=='\r' || text.charAt(i)=='\n'))continue;
+            if(cp==0x2212 || cp==0x2010)cp='-';
+            String part=cp<128?String.valueOf((char)cp):java.text.Normalizer.normalize(new String(Character.toChars(cp)),java.text.Normalizer.Form.NFKC);
+            part=part.toLowerCase(Locale.ROOT);out.append(part);
+            if(offsets!=null)for(int k=0;k<part.length();k++)offsets.add(at);
+        }
+        if(offsets!=null)offsets.add(text.length());
+        return out.toString();
+    }
     static String snippet(String pageText,int start,String q){
         if(start<0 || start+q.length()>pageText.length() || !pageText.regionMatches(true,start,q,0,q.length()))return q;
         int lo=Math.max(0,start-45),hi=Math.min(pageText.length(),start+q.length()+65);
@@ -171,10 +186,26 @@ final class Extras {
             ArrayList<Hit> found=new ArrayList<>();boolean failed=false;
             if(!d.retired)try(PdfRenderer.Page p=d.pdf.openPage(page)){
                 List<android.graphics.pdf.models.PageMatchBounds> list=p.searchText(q);
-                if(!list.isEmpty()){
+                {
                     StringBuilder body=new StringBuilder();
                     try{for(android.graphics.pdf.content.PdfPageTextContent t:p.getTextContents())body.append(t.getText());}catch(Exception ignored){}
                     String text=body.toString();
+                    if(list.isEmpty() && !text.isEmpty()){
+                        ArrayList<Integer> offsets=new ArrayList<>();
+                        String needle=fold(q,null),bodyKey=fold(text,offsets);
+                        LinkedHashSet<String> variants=new LinkedHashSet<>();
+                        for(int at=0;!needle.isEmpty() && variants.size()<16;){
+                            int start=bodyKey.indexOf(needle,at);if(start<0)break;
+                            at=start+needle.length();
+                            String raw=text.substring(offsets.get(start),offsets.get(at)).trim();
+                            if(!raw.isEmpty() && !raw.equals(q))variants.add(raw);
+                        }
+                        TreeMap<Integer,android.graphics.pdf.models.PageMatchBounds> unique=new TreeMap<>();
+                        for(String raw:variants){
+                            for(android.graphics.pdf.models.PageMatchBounds m:p.searchText(raw))unique.put(m.getTextStartIndex(),m);
+                        }
+                        list=new ArrayList<>(unique.values());
+                    }
                     for(android.graphics.pdf.models.PageMatchBounds hit:list)
                         if(!hit.getBounds().isEmpty())found.add(new Hit(page,hit.getBounds(),snippet(text,hit.getTextStartIndex(),q)));
                 }

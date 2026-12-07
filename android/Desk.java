@@ -23,8 +23,28 @@ final class Desk {
 
     final String[] pens={"Hand","Pen","Fountain","Pencil","Highlighter","Line","Arrow","Laser","Eraser","Partial Eraser","Lasso","Note"};
     final int[] colors={0xff17201f,0xff1756bb,0xffb92e26,0xff127453,0xff753da9,0xffd46216,0xffffcf21,0xffffffff};
+    final SharedPreferences prefs;
+    boolean autoHide;
+    void preferences(){
+        prefs.edit().putString("tool",ink.tool).putFloat("size",ink.size).putInt("color",ink.color)
+            .putBoolean("finger",ink.finger).putBoolean("scratch",ink.scratch).putBoolean("done",ink.showDone)
+            .putBoolean("nightPaper",r.nightPaper).putBoolean("autoHide",autoHide).apply();
+    }
+    void readingBar(boolean show){
+        if(r.slides || extras.searchOpen() || second!=null)return;
+        if(!show && !autoHide)return;
+        int mode=show?View.VISIBLE:View.GONE;
+        if(a.bar.getVisibility()==mode)return;
+        a.bar.setVisibility(mode);
+        if(show){a.bar.setAlpha(.2f);a.bar.animate().alpha(1).setDuration(130).start();}
+    }
     Desk(Main app){
         a=app;r=a.paper;ink=r.ink;
+        prefs=a.getSharedPreferences("tools",0);
+        ink.tool=prefs.getString("tool","Pen");ink.size=prefs.getFloat("size",ink.size);
+        ink.color=prefs.getInt("color",ink.color);ink.finger=prefs.getBoolean("finger",false);
+        ink.scratch=prefs.getBoolean("scratch",true);ink.showDone=prefs.getBoolean("done",false);
+        r.nightPaper=prefs.getBoolean("nightPaper",false);autoHide=prefs.getBoolean("autoHide",false);
         handle=a.label("✎",24,Color.WHITE);handle.setGravity(Gravity.CENTER);handle.setBackground(SurfaceStyle.round(a,0xe6006b54,18));
         handle.setContentDescription("Ink tools");handle.setOnClickListener(v->toggle());handle.setOnLongClickListener(v->{menu();return true;});
         FrameLayout.LayoutParams tab=new FrameLayout.LayoutParams(a.dp(48),a.dp(46),Gravity.RIGHT|Gravity.BOTTOM);
@@ -47,7 +67,7 @@ final class Desk {
     void icon(String label,String name,boolean selected,Runnable f){
         ImageButton v=new ImageButton(a);
         int id=a.getResources().getIdentifier("ink_"+name,"drawable",a.getPackageName());
-        v.setImageResource(id);v.setContentDescription(label);v.setTooltipText(label);
+        v.setSelected(selected);v.setImageResource(id);v.setContentDescription(label);v.setTooltipText(label);
         v.setPadding(0,0,0,0);
         GradientDrawable bg=new GradientDrawable();bg.setCornerRadius(a.dp(selected?15:22));
         bg.setColor(selected?0xffa1f2ce:Color.TRANSPARENT);v.setColorFilter((a.dark()?0xffd5e9df:0xff354f47));
@@ -69,6 +89,7 @@ final class Desk {
         if(opening)scroll.scrollTo(0,0);
     }
     void bar(){
+        if(!r.slides && ink.chosen.isEmpty())preferences();
         tools.removeAllViews();
         if(r.slides)icon("Hide tools","close",false,this::toggle);
         for(String tool:new String[]{"Pen","Highlighter","Eraser","Laser","Lasso","Note"})
@@ -77,7 +98,7 @@ final class Desk {
         String symbol=ink.tool.equals("Partial Eraser")?"partial":ink.tool.toLowerCase(Locale.ROOT);
         icon("More tools",extra?symbol:"more",extra,()->choose("Writing tool",pens,i->select(pens[i])));
         icon("Colour","colour",false,this::palette);
-        icon("Stroke width","width",false,()->choose("Point width",new String[]{"0.6","1","1.6","2.5","4","6","10"},i->ink.size=new float[]{.6f,1,1.6f,2.5f,4,6,10}[i]));
+        icon("Stroke width","width",false,()->choose("Point width",new String[]{"0.6","1","1.6","2.5","4","6","10"},i->{ink.size=new float[]{.6f,1,1.6f,2.5f,4,6,10}[i];preferences();}));
         icon("Undo","undo",false,()->ink.history(true));icon("Redo","redo",false,()->ink.history(false));
         if(r.slides){
             icon("Clear temporary ink","clear",false,this::clearTemp);
@@ -93,7 +114,7 @@ final class Desk {
         AlertDialog d=new AlertDialog.Builder(a).setTitle("Ink colour").setView(g).setNeutralButton("Custom",(v,w)->a.input("Hex colour","#1756bb",value->{
             try{ink.color=Color.parseColor(value);bar();}catch(Exception e){a.toast("Use #RRGGBB");}
         })).create();
-        for(int c:colors){TextView t=a.label("●",32,c);t.setOnClickListener(v->{ink.color=c;bar();d.dismiss();});g.addView(t);}
+        for(int c:colors){TextView t=a.label("●",32,c);t.setTextColor(c);t.setContentDescription(String.format("#%06X",c&0xffffff));t.setOnClickListener(v->{ink.color=c;bar();d.dismiss();});g.addView(t);}
         d.show();
     }
     void choose(String title,String[] names,IntConsumer f){
@@ -154,11 +175,14 @@ final class Desk {
     }
     void writingMenu(){
         choose("Writing tools & settings",new String[]{"Pen presets","Keyboard shortcuts",ink.finger?"Stylus only · fingers navigate":"Allow finger drawing",ink.scratch?"Disable scratch-out":"Enable scratch-out",ink.showDone?"Hide resolved notes":"Show resolved notes"},i->{
-            switch(i){case 0:extras.presets();break;case 1:extras.shortcuts();break;case 2:ink.finger=!ink.finger;break;case 3:ink.scratch=!ink.scratch;break;case 4:ink.showDone=!ink.showDone;r.invalidate();break;}
+            switch(i){case 0:extras.presets();break;case 1:extras.shortcuts();break;case 2:ink.finger=!ink.finger;break;case 3:ink.scratch=!ink.scratch;break;case 4:ink.showDone=!ink.showDone;r.invalidate();break;}preferences();
         });
     }
     void documentMenu(){
-        choose("Document view & export",new String[]{r.margin?"Hide writing margin":"Add writing margin",second==null?"Split view":"Close split","Compare with previous build","Export annotated PDF"},i->{
+        choose("Document view & export",new String[]{r.margin?"Hide writing margin":"Add writing margin",second==null?"Split view":"Close split","Compare with previous build","Export annotated PDF",
+                r.nightPaper?"Light PDF pages":"Dark PDF pages",autoHide?"Keep toolbar visible":"Auto-hide toolbar"},i->{
+            if(i==4){r.nightPaper=!r.nightPaper;r.invalidate();if(second!=null)second.invalidate();preferences();return;}
+            if(i==5){autoHide=!autoHide;preferences();readingBar(true);return;}
             switch(i){case 0:ink.board="";r.changeMargin();break;case 1:split();break;case 2:preview(r.currentPage(),true,-1);break;
                 case 3:a.startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT).setType("application/pdf").addCategory(Intent.CATEGORY_OPENABLE)
                     .putExtra(Intent.EXTRA_TITLE,a.store.fileName.replaceFirst("(?i)\\.pdf$","")+"-review.pdf"),52);break;}
@@ -213,6 +237,8 @@ final class Desk {
         if(r.slides){present();return true;}
         if(extras.searchOpen()){extras.clearSearch();return true;}
         if(second!=null){closeSplit();return true;}
+        if(!r.backStack.isEmpty()){r.history(true);readingBar(true);return true;}
+        if(a.bar.getVisibility()!=View.VISIBLE){readingBar(true);return true;}
         return false;
     }
     boolean key(int k,KeyEvent e){
@@ -284,7 +310,7 @@ final class Desk {
                     for(android.graphics.pdf.content.PdfPageGotoLinkContent link:p.getGotoLinks())
                         for(RectF b:link.getBounds())if(b.contains(px,py)){
                             int dest=link.getDestination().getPageNumber()+1;float yy=link.getDestination().getYCoordinate();
-                            a.ui.post(()->{if(d==r.doc)preview(dest,false,yy);});return;
+                            a.ui.post(()->{if(d==r.doc)r.navigate(dest,yy);});return;
                         }
                 }catch(Exception ignored){}
             });

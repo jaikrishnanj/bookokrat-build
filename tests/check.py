@@ -180,7 +180,14 @@ with tempfile.TemporaryDirectory() as td:
             tap('2 / 2')
             tap('Cancel')
             time.sleep(.6)
-            print('PASS: toolbar page jump and return',flush=True)
+            adb('shell','input','keyevent','4')
+            time.sleep(.8)
+            tap('1 / 2')
+            time.sleep(.7)
+            adb('shell','input','text','2')
+            adb('shell','input','keyevent','66')
+            time.sleep(.8)
+            print('PASS: toolbar page jump and Android Back history',flush=True)
             tap('Laser')
             adb('shell','input','stylus','swipe','150','780','910','780','1250')
             glow=screenshot()
@@ -314,6 +321,17 @@ with tempfile.TemporaryDirectory() as td:
             night.save(base/'out'/'night.png')
             assert sum(night.convert('RGB').resize((1,1)).getpixel((0,0)))<360
             print('PASS: system night mode darkens Leaf menu',flush=True)
+            try: tap('Document view & export')
+            except AssertionError:
+                adb('shell','input','swipe',str(w//2),str(int(h*.76)),str(w//2),str(int(h*.36)),'350')
+                time.sleep(.6)
+                tap('Document view & export')
+            tap('Dark PDF pages')
+            time.sleep(.8)
+            dark=screenshot()
+            dark.save(base/'out'/'dark-paper.png')
+            assert sum(dark.crop((w//4,h//3,3*w//4,2*h//3)).resize((1,1)).getpixel((0,0)))<300
+            print('PASS: independent dark PDF rendering',flush=True)
         print('PASS: partial write ignored, new revision loaded, stale tap rejected',flush=True)
     finally:
         p.terminate()

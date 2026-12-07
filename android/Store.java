@@ -21,8 +21,36 @@ final class Store {
         try{out.write(bytes);af.finishWrite(out);}catch(IOException e){af.failWrite(out);throw e;}
     }
     static JSONObject read(File f)throws Exception{
+        try{return checked(f);}
+        catch(Exception bad){
+            for(String suffix:new String[]{".bak1",".bak2"}){
+                File backup=new File(f.getPath()+suffix);
+                if(backup.exists())try{return checked(backup);}catch(Exception ignored){}
+            }
+            throw bad;
+        }
+    }
+    static JSONObject checked(File f)throws Exception{
         if(!f.exists())return new JSONObject();
-        return new JSONObject(new String(new AtomicFile(f).readFully(),StandardCharsets.UTF_8));
+        JSONObject value=new JSONObject(new String(new AtomicFile(f).readFully(),StandardCharsets.UTF_8));
+        value.getJSONObject("book").getJSONObject("items");
+        return value;
+    }
+    static void snapshot(File f,byte[] bytes)throws IOException{
+        File recent=new File(f.getPath()+".bak1"),older=new File(f.getPath()+".bak2");
+        if(f.exists()){
+            try{
+                JSONObject old=checked(f);
+                JSONObject before=old.getJSONObject("book").getJSONObject("items");
+                JSONObject after=new JSONObject(new String(bytes,StandardCharsets.UTF_8)).getJSONObject("book").getJSONObject("items");
+                if(before.length()>0 && !before.toString().equals(after.toString())){
+                    if(recent.exists() && System.currentTimeMillis()-older.lastModified()>300000)
+                        write(older,new AtomicFile(recent).readFully());
+                    write(recent,old.toString().getBytes(StandardCharsets.UTF_8));
+                }
+            }catch(Exception ignored){/* A damaged primary must not displace a valid backup. */}
+        }
+        write(f,bytes);
     }
     void dirty(String id,JSONObject j){Ink.put(changes,id,j==null?JSONObject.NULL:j);}
     void save(){
@@ -31,7 +59,7 @@ final class Store {
         Ink.put(book,"items",a.paper.ink.all());
         String data=Ink.obj("book",book,"changes",changes,"name",fileName).toString();
         File f=path(key,".json");
-        disk.execute(()->{try{write(f,data.getBytes(StandardCharsets.UTF_8));}catch(Exception e){a.ui.post(()->a.toast("Cannot save review: "+e.getMessage()));}});
+        disk.execute(()->{try{snapshot(f,data.getBytes(StandardCharsets.UTF_8));}catch(Exception e){a.ui.post(()->a.toast("Cannot save review: "+e.getMessage()));}});
         a.ui.removeCallbacks(push);a.ui.postDelayed(push,300);
     }
     final Runnable push=this::flush;

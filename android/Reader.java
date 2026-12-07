@@ -59,8 +59,20 @@ final class Reader extends View {
                 return new RectF(left,upper,right,lower);
             }finally{b.recycle();}
         }
+        Bitmap preview;int previewPage;
+        void warm(int page,int width){
+            previewPage=Math.min(n-1,Math.max(0,page));
+            try(PdfRenderer.Page p=pdf.openPage(previewPage)){
+                int bw=Math.max(1,Math.min(width,(int)Math.sqrt(2000000d*p.getWidth()/p.getHeight())));
+                Bitmap b=Bitmap.createBitmap(bw,Math.max(1,Math.round(bw*(float)p.getHeight()/p.getWidth())),Bitmap.Config.ARGB_8888);
+                b.eraseColor(Color.WHITE);p.render(b,null,null,PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY);preview=b;
+            }catch(Exception | OutOfMemoryError ignored){}
+        }
         void close(){pdf.close();}
     }
+    boolean nightPaper;
+    final ColorFilter reverse=new ColorMatrixColorFilter(new float[]{
+        -.86f,0,0,0,238, 0,-.86f,0,0,242, 0,0,-.86f,0,240, 0,0,0,1,0});
     final Main app;
     final Ink ink;
     boolean slides,margin,secondary;
@@ -172,9 +184,14 @@ final class Reader extends View {
         });
         pinch.setQuickScaleEnabled(false);
         touch=new GestureDetector(a,new GestureDetector.SimpleOnGestureListener(){
-            public boolean onDown(MotionEvent e){return true;}
+            float distance;public boolean onDown(MotionEvent e){distance=0;return true;}
             public boolean onScroll(MotionEvent e,MotionEvent b,float x,float y){
-                if(!multi){dx+=x;dy+=y;clamp();invalidate();}return true;
+                if(!multi){
+                    if(!secondary && !canvasMode()){
+                        distance=distance*y<0?y:distance+y;
+                        if(Math.abs(distance)>app.dp(52))app.desk.readingBar(distance<0);
+                    }
+                    dx+=x;dy+=y;clamp();invalidate();}return true;
             }
             public boolean onFling(MotionEvent e,MotionEvent b,float x,float y){
                 if(!multi && doc!=null){
@@ -192,9 +209,12 @@ final class Reader extends View {
                 long now=e.getEventTime();
                 float x=e.getX(),y=e.getY();
                 if(previousTap!=0 && now-previousTap<=450 && Math.hypot(x-tapX,y-tapY)<=app.dp(32)){
-                    previousTap=0;hit(e);
+                    previousTap=0;
+                    if(secondary || app.pair.isEmpty() || Math.abs(zoom-1)>.01f || Math.abs(dx)>1)fit();
+                    else hit(e);
                 }else{previousTap=now;tapX=x;tapY=y;
                     if(!secondary){
+                        if(app.bar.getVisibility()!=VISIBLE){app.desk.readingBar(true);return true;}
                         final long when=now;
                         postDelayed(()->{if(previousTap==when && doc!=null && !canvasMode()){
                             int i=pageAt(y);app.desk.tap(i,(x-left(i))/scales[i],(y-pageY(i)+dy)/scales[i]);
@@ -244,9 +264,12 @@ final class Reader extends View {
         int i=doc==null?0:index(dy);
         float point=doc==null?0:upper[i]+(dy-top[i])/scales[i];
         boolean fresh=doc==null;
+        float xOffset=fresh?0:dx/scales[i];
         if(fresh){zoom=1;dx=0;}
-        clear();doc=d;slide=Math.min(slide,d.n-1);layoutPages();i=Math.min(i,d.n-1);
-        dy=fresh?0:top[i]+(point-upper[i])*scales[i];clamp();invalidate();
+        clear();doc=d;
+        if(d.preview!=null){cache.put(d.previewPage,d.preview);d.preview=null;}
+        slide=Math.min(slide,d.n-1);layoutPages();i=Math.min(i,d.n-1);
+        dx=xOffset*scales[i];dy=fresh?0:top[i]+(point-upper[i])*scales[i];clamp();invalidate();
     }
     void scale(float z,float x,float y){
         if(doc==null)return;
@@ -260,7 +283,11 @@ final class Reader extends View {
     void full(){resetZoom(.45f);}
     void resetZoom(float z){scale(z,getWidth()/2f,getHeight()*.4f);dx=0;invalidate();}
     protected void onSizeChanged(int w,int h,int ow,int oh){
-        if(doc!=null){fling.forceFinished(true);scale(zoom,0,0);}
+        if(doc!=null && w>0){
+            fling.forceFinished(true);
+            int i=index(dy);float x=dx/scales[i],y=(dy-pageY(i))/scales[i];
+            layoutPages();dx=x*scales[i];dy=pageY(i)+y*scales[i];clamp();invalidate();
+        }
     }
     float maxX(){
         int i=index(dy+getHeight()*.4f);
@@ -276,7 +303,10 @@ final class Reader extends View {
     float downX,downY;
     public boolean onTouchEvent(MotionEvent e){
         if(doc==null)return true;
-        if(!secondary && ink.touch(e))return true;
+        if(!secondary && ink.touch(e)){
+            if(e.getActionMasked()==MotionEvent.ACTION_DOWN && ink.pointer>=0)requestUnbufferedDispatch(e);
+            return true;
+        }
         if(canvasMode()){
             if(e.getActionMasked()==0){downX=e.getX();downY=e.getY();}
             if(e.getActionMasked()==1){
@@ -293,7 +323,10 @@ final class Reader extends View {
         }
         if(ctrl)return true;
         if(e.getPointerCount()>1)multi=true;
-        pinch.onTouchEvent(e);touch.onTouchEvent(e);return true;
+        boolean scaling=pinch.isInProgress();
+        pinch.onTouchEvent(e);touch.onTouchEvent(e);
+        if(scaling && !pinch.isInProgress())invalidate();
+        return true;
     }
     public boolean onGenericMotionEvent(MotionEvent e){
         if(doc!=null && e.getActionMasked()==MotionEvent.ACTION_SCROLL){
@@ -334,7 +367,7 @@ final class Reader extends View {
                 p.render(b,null,null,PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY);
                 app.ui.post(()->{if(d==doc){loading.remove(i);cache.put(i,b);invalidate();}});
             }catch(Exception | OutOfMemoryError err){
-                app.ui.post(()->{if(d==doc)app.message("Cannot render page "+(i+1));});
+                app.ui.post(()->{if(d==doc){loading.remove(i);app.message("Cannot render page "+(i+1));}});
             }
         });
     }
@@ -364,13 +397,14 @@ final class Reader extends View {
             float x=left(i),s=scales[i],py=pageY(i)-dy;
             RectF r=new RectF(x,py,x+pageWidth(i),py+doc.h[i]*s);
             c.save();c.clipRect(0,y,getWidth(),y+height(i));
-            paint.setColor(Color.WHITE);c.drawRect(r,paint);
+            boolean dark=app.paper.nightPaper;
+            paint.setColor(dark?0xff131715:Color.WHITE);c.drawRect(r,paint);
             Bitmap b=cache.get(i);
             int cap=(int)Math.sqrt(Math.min(5000000,cache.maxSize()/16)*(double)doc.w[i]/doc.h[i]);
             int px=Math.max(1,Math.min(Math.min(4096,cap),(int)(Math.ceil(pageWidth(i)/256)*256)));
-            if(b==null || b.getWidth()<px)load(i,px);
-            if(b!=null)c.drawBitmap(b,null,r,paint);
-            if(margin){paint.setColor(0xfffffbec);c.drawRect(r.right,py,r.right+180*s,r.bottom,paint);}
+            if(b==null || (!pinch.isInProgress() && b.getWidth()<px))load(i,px);
+            if(b!=null){paint.setColorFilter(dark?reverse:null);c.drawBitmap(b,null,r,paint);paint.setColorFilter(null);}
+            if(margin){paint.setColor(dark?0xff28342e:0xfffffbec);c.drawRect(r.right,py,r.right+180*s,r.bottom,paint);}
             c.save();c.translate(x,py);c.scale(s,s);
             if(!secondary){ink.draw(c,i+1,"");searchPaint(c,i);}
             c.restore();
@@ -382,6 +416,11 @@ final class Reader extends View {
                 c.drawRect(x+box.left*s-3,py+box.top*s-3,x+box.right*s+3,py+box.bottom*s+3,paint);
             }
             c.restore();
+        }
+        int next=center+1;
+        if(!secondary && cache.size()<cache.maxSize()*0.8 && !pinch.isInProgress() && loading.isEmpty() && next<doc.n && cache.get(next)==null){
+            int px=Math.min(840,(int)Math.sqrt(1000000d*doc.w[next]/doc.h[next]));
+            load(next,Math.max(1,px));
         }
     }
 }

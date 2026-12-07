@@ -95,7 +95,7 @@ public class Main extends Activity {
         TextView logo=label("Leaf",17,Color.WHITE);logo.setTypeface(Typeface.create("sans-serif-medium",0));
         logo.setBackground(SurfaceStyle.round(this,0xff006b54,24));logo.setGravity(Gravity.CENTER);
         logo.setCompoundDrawablesWithIntrinsicBounds(SurfaceStyle.symbol(this,"leafmark",Color.WHITE),null,null,null);logo.setCompoundDrawablePadding(dp(4));
-        logo.setOnClickListener(v->desk.menu());
+        logo.setTooltipText("Document menu");logo.setOnClickListener(v->desk.menu());
         title=label("Tap Leaf to pair",14,0xff37534a);
         title.addTextChangedListener(new android.text.TextWatcher(){
             public void beforeTextChanged(CharSequence s,int start,int count,int after){}
@@ -113,16 +113,17 @@ public class Main extends Activity {
         store=new Store(this);paper=new Reader(this);stage=new FrameLayout(this);
         stage.addView(paper);root.addView(stage,new LinearLayout.LayoutParams(-1,0,1));
         desk=new Desk(this);
-        count.setOnClickListener(v->pagePicker());
+        count.setTooltipText("Go to page · hold to toggle width");count.setOnClickListener(v->pagePicker());
         count.setOnLongClickListener(v->{if(paper.zoom<=.46f)paper.fit();else paper.full();return true;});
         title.setOnClickListener(v->pairDialog());
         setContentView(root);
         configure(getIntent());
         connect(getIntent().getStringExtra("pair"));
         if(pair.isEmpty() && b!=null) connect(b.getString("pair"));
+        if(b!=null)seen=b.getString("seen","");
         if(pair.isEmpty())store.offline(getSharedPreferences("leaf",0).getString("last",""));
     }
-    protected void onSaveInstanceState(Bundle b){super.onSaveInstanceState(b); b.putString("pair",pair);}
+    protected void onSaveInstanceState(Bundle b){super.onSaveInstanceState(b); b.putString("pair",pair);b.putString("seen",seen);}
     protected void onNewIntent(Intent i){super.onNewIntent(i);setIntent(i);configure(i);connect(i.getStringExtra("pair"));}
     void configure(Intent i){
         if(i.hasExtra("switch_focus")) switchFocus=i.getBooleanExtra("switch_focus",false);
@@ -152,7 +153,8 @@ public class Main extends Activity {
         if(!code.matches("[0-9]{4,5}-[0-9a-f]{32}") || Integer.parseInt(code.split("-")[0])>65535){
             toast("Invalid pairing code"); return;
         }
-        paper.savePosition();store.flush();store.remote="";pair=code; rev=seen=""; desk.extras.clearSearch();paper.clear(); title.setText("Connecting…");count.setText("");message("");
+        paper.savePosition();store.flush();store.remote="";pair=code; rev=seen=""; desk.extras.clearSearch();
+        title.setText("Connecting…");message("");
         poll();
     }
     void toast(String s){ Toast.makeText(this,s,Toast.LENGTH_SHORT).show(); }
@@ -197,6 +199,7 @@ public class Main extends Activity {
         busy=true; final String code=pair, old=rev;
         final int version=store.book.optInt("version",-1), gen=store.generation;
         final String oldKey=store.key;
+        final int visible=paper.currentPage()-1, width=paper.getWidth();
         net.execute(()->{
             try{
                 JSONObject s=new JSONObject(request(code,"/state",null,null));
@@ -212,6 +215,7 @@ public class Main extends Activity {
                     try{
                         request(code,"/pdf/"+id,null,tmp);
                         doc=new Reader.Doc(tmp);
+                        if(k.equals(oldKey) && width>0)doc.warm(visible,width);
                         File target=store.path(k,".pdf");
                         if(target.exists()){
                             JSONObject prior=local==null?Store.read(store.path(k,".json")):local;
@@ -223,12 +227,16 @@ public class Main extends Activity {
                 }
                 Reader.Doc next=doc;
                 ui.post(()->{
+                    if(code.equals(pair) && !isDestroyed() && next!=null && paper.ink.pointer>=0){
+                        next.close();again(400);return;
+                    }
                     if(code.equals(pair) && !isDestroyed()){
-                        title.setText(s.optString("name"));
+                        title.setText(s.optString("name"));count.setAlpha(1);count.setContentDescription(null);
+                        if(store.changes.length()>0 && !store.sending)store.flush();
                         message(id.isEmpty()?"Waiting for compilation…":"");
                         if(next!=null){
                             boolean restore=paper.doc==null || !store.key.equals(k);
-                            if(restore)paper.savePosition();
+                            if(restore){paper.savePosition();paper.clear();}
                             rev=id;paper.install(next);
                             store.install(k,s.optString("name"),data,local);
                             desk.installed();paper.restoredProject(k,restore);
@@ -243,8 +251,9 @@ public class Main extends Activity {
             }catch(Exception e){
                 ui.post(()->{
                     if(code.equals(pair) && !isDestroyed()){
-                        if(e instanceof ConnectException && paper.doc!=null){
+                        if(paper.doc!=null && (e instanceof IOException)){
                             title.setText(store.fileName+" · offline");message("");
+                            count.setAlpha(.72f);count.setContentDescription("Offline · "+count.getText());
                         }else message("Cannot load PDF · "+e.getMessage());
                     }
                     again(1400);
