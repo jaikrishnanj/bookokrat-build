@@ -3,7 +3,7 @@ if vim.g.loaded_leaf then return end
 vim.g.loaded_leaf = true
 local dir = vim.fn.fnamemodify(debug.getinfo(1, 'S').source:sub(2), ':p:h')
 local job, session, pending, lastwin
-local watcher, master
+local watcher, master, projectRoot
 local automatic, stopped, opened, activePdf
 local function note(s) vim.notify('Leaf: '..s) end
 local function send(t) vim.fn.chansend(job, vim.json.encode(t)..'\n') end
@@ -24,10 +24,68 @@ local function open()
       end
     end))
 end
+local ns=vim.api.nvim_create_namespace('LeafAnchor')
+local tracked,known={},{}
+local function resetmarks()
+  for b in pairs(tracked) do
+    if vim.api.nvim_buf_is_valid(b) then vim.api.nvim_buf_clear_namespace(b,ns,0,-1) end
+  end
+  tracked,known={},{}
+end
+local function attach(b)
+  if not vim.api.nvim_buf_is_loaded(b) or vim.bo[b].modified then return end
+  local path=vim.uv.fs_realpath(vim.api.nvim_buf_get_name(b))
+  if not path then return end
+  tracked[b]=tracked[b] or {}
+  for _,m in ipairs(known) do
+    if path==m.path and not tracked[b][m.id] then
+      local line=vim.api.nvim_buf_get_lines(b,m.row,m.row+1,false)[1]
+      if line then
+        local x=vim.fn.byteidxcomp(line,m.start)
+        if x>=0 and line:sub(x+1,x+#m.text)==m.text then
+          local id=vim.api.nvim_buf_set_extmark(b,ns,m.row,x,{end_row=m.row,end_col=x+#m.text,
+            right_gravity=true,end_right_gravity=false,undo_restore=true,invalidate=true})
+          tracked[b][m.id]={id=id,file=m.file}
+        end
+      end
+    end
+  end
+end
+vim.api.nvim_create_autocmd('BufReadPost',{callback=function(e) if #known>0 then attach(e.buf) end end})
+vim.api.nvim_create_autocmd('BufUnload',{callback=function(e) tracked[e.buf]=nil end})
+vim.api.nvim_create_autocmd('BufWritePost',{callback=function(e)
+  if not job or not next(tracked[e.buf] or {}) then return end
+  local lines=vim.api.nvim_buf_get_lines(e.buf,0,-1,false)
+  local hash=vim.fn.sha256(table.concat(lines,'\n'))
+  local marks={}
+  for key,m in pairs(tracked[e.buf]) do
+    local pos=vim.api.nvim_buf_get_extmark_by_id(e.buf,ns,m.id,{details=true})
+    local row,x,d=unpack(pos)
+    local rec={file=m.file,hash=hash,lost=true}
+    if d and not d.invalid and row==d.end_row and d.end_col>x then
+      rec.row=row;rec.start=vim.fn.strchars(lines[row+1]:sub(1,x))
+      rec['end']=vim.fn.strchars(lines[row+1]:sub(1,d.end_col));rec.lost=false
+    end
+    marks[key]=rec
+  end
+  send({cmd='moves',marks=marks})
+end})
 local function receive(e)
   if e.event == 'ready' then
     session=e
     if pending then send(pending); pending=nil; if vim.g.leaf_focus == 0 then open() end elseif not automatic or vim.g.leaf_auto_open ~= 0 then open() end
+  elseif e.event == 'anchors' then
+    known=e.marks
+    local keep={}
+    for _,m in ipairs(known) do keep[m.id]=true end
+    for b,entries in pairs(tracked) do
+      for key,m in pairs(entries) do
+        if not keep[key] or not vim.bo[b].modified then
+          vim.api.nvim_buf_del_extmark(b,ns,m.id);entries[key]=nil
+        end
+      end
+    end
+    for _,b in ipairs(vim.api.nvim_list_bufs()) do attach(b) end
   elseif e.event == 'view' then
     if vim.g.leaf_focus ~= 0 or not opened then open() end
   elseif e.event == 'corrections' then
@@ -53,6 +111,7 @@ local function receive(e)
   end
 end
 local function stop()
+  resetmarks()
   if job then vim.fn.jobstop(job) end
   if watcher then vim.fn.jobstop(watcher); watcher=nil end
   job,session,pending=nil,nil,nil
@@ -91,14 +150,21 @@ local function resolve(arg)
   if vim.g.leaf_root then root=vim.fn.fnamemodify(vim.g.leaf_root,':p') end
   return source,root,pdf
 end
-local function start(arg,forward,auto)
+local function start(arg,forward,auto,reuse)
   local source,root,pdf=resolve(arg)
+  if reuse and job and master then source,root,pdf=master,projectRoot,activePdf end
+  local keepWatcher=reuse and watcher
+  if keepWatcher then watcher=nil end
   stop()
+  if keepWatcher then watcher=keepWatcher end
+  projectRoot=root
   stopped=false;automatic=auto;opened=false;master=source;activePdf=pdf
   lastwin=vim.api.nvim_get_current_win()
   if vim.fn.executable('python')==0 then return note('Run pkg install python') end
   local tail=''
-  job=vim.fn.jobstart({'python',dir..'/leaf.py',root,pdf,master},{
+  local args={'python',dir..'/leaf.py',root,pdf,master}
+  if vim.g.leaf_anchor==1 then table.insert(args,'--anchor') end
+  job=vim.fn.jobstart(args,{
     on_stdout=function(id,data)
       if job~=id then return end
       data[1]=tail..data[1]
@@ -161,3 +227,20 @@ for name,action in pairs({Next='next',Prev='prev',Resolve='resolve',Corrections=
     if session then send({cmd=action}) else note('Open a TeX file first') end
   end,{})
 end
+
+vim.api.nvim_create_user_command('LeafAnchor',function(a)
+  if a.args~='on' and a.args~='off' then return note('Use :LeafAnchor on or :LeafAnchor off') end
+  vim.g.leaf_anchor=a.args=='on' and 1 or 0
+  start('',false,false,true)
+  note('Experimental anchors '..a.args)
+end,{nargs=1})
+vim.api.nvim_create_user_command('LeafPin',function(a)
+  if not job or vim.g.leaf_anchor~=1 then return note('Run :LeafAnchor on first') end
+  if vim.bo.modified or a.line1~=a.line2 or a.range==0 then return note('Select saved text on one line') end
+  local left,right=vim.fn.getpos("'<"),vim.fn.getpos("'>")
+  if left[2]~=a.line1 or right[2]~=a.line1 then return note('Use a one-line visual selection') end
+  local line=vim.fn.getline(a.line1)
+  local last=math.min(#line,right[3])
+  while last<#line and line:byte(last+1)>=128 and line:byte(last+1)<192 do last=last+1 end
+  send({cmd='pin',path=vim.api.nvim_buf_get_name(0),row=a.line1-1,start=left[3]-1,endcol=last})
+end,{range=true})

@@ -139,7 +139,7 @@ if __name__ == '__main__':
         sys.exit('Missing synctex. Install the TeX Live binaries in Termux.')
     project = Project(*sys.argv[1:3])
     project.update(True)
-    review=Review(project,sys.argv[3] if len(sys.argv)>3 else project.pdf.with_suffix('.tex'),sync,emit)
+    review=Review(project,sys.argv[3] if len(sys.argv)>3 else project.pdf.with_suffix('.tex'),sync,emit,experimental='--anchor' in sys.argv[4:])
     token = secrets.token_hex(16)
     http = ThreadingHTTPServer(('127.0.0.1',0),Handler)
     threading.Thread(target=http.serve_forever,daemon=True).start()
@@ -150,6 +150,18 @@ if __name__ == '__main__':
             if r['cmd'] == 'view':
                 project.forward(r['path'],r['line'])
                 emit(event='view')
+            elif r['cmd']=='moves' and review.experimental:
+                with project.lock:review.moves.update(r['marks'])
+            elif r['cmd']=='pin' and review.experimental:
+                with project.lock:
+                    import leafanchor
+                    src=project.source(r['path'])
+                    line=src.read_text().splitlines()[r['row']]
+                    x=len(line.encode()[:r['start']].decode())
+                    u=len(line.encode()[:r['endcol']].decode())
+                    if not line[x:u] or review.lines(src)[r['row']]!=line:raise ValueError('Compile the saved selection first')
+                    review.pin=leafanchor.describe(review,(src,r['row'],x,u))
+                    emit(event='info',message='Pinned for the next stroke: '+line[x:u])
             elif r['cmd'] == 'stop': break
             else: review.action(r)
         except Exception as e: emit(event='error',message=str(e))

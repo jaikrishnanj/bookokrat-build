@@ -1,4 +1,5 @@
 """Project review state. All coordinates are PDF points measured from top left."""
+import leafanchor
 import hashlib, json, os, re, tempfile, functools, fcntl
 from pathlib import Path
 from contextlib import contextmanager
@@ -10,11 +11,17 @@ def norm(s):
     return ' '.join(s.split())
 
 class Review:
-    def __init__(self, project, master, sync, emit):
+    def __init__(self, project, master, sync, emit, experimental=False):
         self.p, self.sync, self.emit = project, sync, emit
         self.master = Path(master).resolve()
         self.path = self.master.with_suffix('.leaf.json')
         self.key = digest(os.fsencode(self.master))
+        self.experimental=experimental
+        self.tracks={};self.moves={};self.pin=None
+        self.reference=None;self.measured={};self.warned=False
+        if experimental:
+            self.path=self.master.with_suffix('.leafanchor.json')
+            self.key=digest(os.fsencode(self.master)+b':LeafAnchor')
         self.items = {}
         self.current = None
         self.legacy_hash = None
@@ -35,11 +42,14 @@ class Review:
             if data.get('format') != 'Leaf-1' or not isinstance(data.get('items'),dict):
                 raise ValueError('Unrecognized sidecar; left untouched')
             self.items = data['items']
+            if self.experimental:self.tracks=data.setdefault('tracks',{})
             # The build identity survives editor restarts, but changes even on
             # a byte-identical rebuild. Do not carry ink between builds.
             previous=data.get('build')
             if self.hash and self.p.data:
-                if previous is None:
+                if self.experimental:
+                    if previous and previous!=self.hash:leafanchor.relocate(self)
+                elif previous is None:
                     for key,item in list(self.items.items()):
                         if item.get('kind') in ('Board','Bookmark') or item.get('digest')==self.legacy_hash:
                             item['digest']=self.hash
@@ -63,6 +73,12 @@ class Review:
                 finally:
                     Path(f.name).unlink(missing_ok=True)
                 self.version += 1
+            if self.experimental:
+                marks=[]
+                for key,a in self.tracks.items():
+                    if key not in self.items or self.items[key].get('orphan'):continue
+                    marks.append(dict(id=key,file=a['file'],path=str(self.p.source(a['file'])),row=a['row'],start=a['start'],endcol=a['end'],text=a['text']))
+                self.emit(event='anchors',marks=marks)
 
     @contextmanager
     def lock_dir(self):
@@ -134,6 +150,7 @@ class Review:
     def refresh(self):
         if self.last==self.p.rev:return
         self.cache.clear();self.position.cache_clear()
+        self.reference=None;self.measured={};self.warned=False
         self.legacy_hash=digest(self.p.data or b'')
         self.hash=digest((self.legacy_hash+repr(self.p.stamp)).encode())
         self.scan()
@@ -152,7 +169,7 @@ class Review:
                 with self.transaction():
                     for k,item in req['changes'].items():
                         if not re.fullmatch('[a-zA-Z0-9_-]{1,80}',k):raise ValueError('Invalid ID')
-                        if item is None:self.items.pop(k,None);continue
+                        if item is None:self.items.pop(k,None);self.tracks.pop(k,None);continue
                         pts=item['pts']
                         if len(pts)<3 or len(pts)%3 or any(not isinstance(x,(int,float)) or abs(x)>1e6 for x in pts):raise ValueError('Invalid stroke')
                         # A delayed offline upload must not resurrect old ink.
@@ -161,6 +178,11 @@ class Review:
                             item['digest']=self.hash
                         if item.get("kind")=="Note" and not item.get("board") and not item.get("anchor"):
                             self.anchor(item)
+                        if self.experimental and not item.get('board') and item.get('kind') not in ('Board','Bookmark'):
+                            old=self.items.get(k,{})
+                            if old.get('pts')!=pts or old.get('page')!=item['page']:
+                                self.tracks.pop(k,None)
+                                leafanchor.bind(self,k,item)
                         self.items[k]=item
                     self.p.check(req['rev'])
             return dict(key=self.key,digest=self.hash,items=self.items,index=self.index,frames=self.frames,version=self.version)
