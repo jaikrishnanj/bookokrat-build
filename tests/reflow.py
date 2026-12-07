@@ -90,3 +90,29 @@ with tempfile.TemporaryDirectory() as td:
         restored=book().book()['items']['circle']
         assert not restored.get('orphan') and restored['pts']==pts
         print('PASS: circled repeated word follows horizontal edits, wrap and page break; deletion and exact recovery')
+        # Both occurrences have identical four-word windows. The source line
+        # and the surrounding document sequence distinguish the second one.
+        passage='Here we consider a function with a simple pole.'
+        source='First example.\n'+passage+'\n\\par\\vspace{2cm}\nSecond example.\n'+passage+'\n\\par\nThe selected mapping is holomorphic on the disk.\n'
+        ch.write_text(source)
+        build()
+        r=book();data=r.book();r.text_map()
+        def circle(text):
+            _,pg,x,y,w,h=r.words[r.tokens[text][-1]]
+            return dict(kind='Pen',page=pg,pts=[x-w/2,y-h/2,1,x+w/2,y+h/2,1],digest=data['digest'])
+        changes={'repeat':circle('function'),'replace':circle('holomorphic')}
+        r.book(dict(key=r.key,rev=p.rev,changes=changes))
+        def check_target(key,text):
+            r=book();item=r.book()['items'][key];r.text_map()
+            _,pg,x,y,_,_=r.words[r.tokens[text][-1]]
+            pts=item['pts']
+            assert not item.get('orphan') and item['page']==pg and abs((pts[0]+pts[3])/2-x)<.001 and abs((pts[1]+pts[4])/2-y)<.001,item
+        ch.write_text(source.replace('Second example.', 'Second example.\\newpage\nAn additional line.\\par').replace('holomorphic','analytic'))
+        build()
+        check_target('repeat','function')
+        check_target('replace','analytic')
+        ch.write_text(source)
+        build()
+        check_target('repeat','function')
+        check_target('replace','holomorphic')
+        print('PASS: identical word windows, source insertion, one-word replacement and reversal across restarts')

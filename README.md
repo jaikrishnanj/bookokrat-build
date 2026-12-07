@@ -4,7 +4,7 @@ See [REVIEW.md](REVIEW.md) for annotation, presentation, export and offline inst
 Install the signed Leaf.apk on Android 9 or newer. Run the following in Termux Launcher with a working LaTeX installation. This assumes the companion archive is in Downloads.
 
 ```sh
-pkg install python
+pkg install python poppler
 termux-setup-storage
 tar -xzf ~/storage/downloads/Leaf-Termux.tar.gz -C ~
 bash ~/Leaf-Termux/install.sh

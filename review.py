@@ -19,6 +19,7 @@ class Review:
         self.key = digest(os.fsencode(self.master))
         self.items = {}
         self.current = None
+        self.revision_index = None
         self.version = 0
         self.hash = ''
         self.last = None
@@ -37,7 +38,12 @@ class Review:
             if data.get('format') != 'Leaf-1' or not isinstance(data.get('items'),dict):
                 raise ValueError('Unrecognized sidecar; left untouched')
             self.items = data['items']
+            self.previous=data.get('alignment',{})
+            self.maps={}
             yield
+            if self.items and self.hash and self.p.data:
+                data['alignment']=self.snapshot()
+            elif not self.items:data.pop('alignment',None)
             raw = (json.dumps(data,ensure_ascii=False,sort_keys=True,indent=1,allow_nan=False)+'\n').encode()
             if raw != old and (self.items or old):
                 f = tempfile.NamedTemporaryFile(dir=self.path.parent,delete=False)
@@ -100,6 +106,7 @@ class Review:
         if self.rendered is not None:return self.rendered
         self.rendered={}
         self.words=[]
+        self.word_indices={}
         self.pages=collections.defaultdict(list)
         self.tokens=collections.defaultdict(list)
         if not shutil.which('pdftotext'):return self.rendered
@@ -113,6 +120,7 @@ class Review:
                         if not token:continue
                         x,y,u,v=(float(w.get(key)) for key in ('xMin','yMin','xMax','yMax'))
                         i=len(self.words)
+                        self.word_indices[(page,(x+u)/2,(y+v)/2)]=i
                         self.pages[page].append(i)
                         self.tokens[token].append(i)
                         self.words.append((token,page,(x+u)/2,(y+v)/2,u-x,v-y))
@@ -121,6 +129,100 @@ class Review:
                         self.rendered.setdefault(phrase,[]).append((page,float(line.get('xMin')),float(line.get('yMin'))))
         except Exception:self.rendered={}
         return self.rendered
+
+    @staticmethod
+    def fingerprint(text):
+        return hashlib.blake2b(text.encode(),digest_size=8).hexdigest()
+
+    def snapshot(self):
+        # Keep one revision of hashes in the project, never a copy of the manuscript.
+        if self.revision_index is None:
+            self.text_map()
+            self.revision_index=dict(digest=self.hash,pdf=[self.fingerprint(w[0]) for w in self.words],sources={})
+        sources=self.revision_index['sources']
+        for src,lines in self.cache.items():
+            name=str(src.relative_to(self.p.root))
+            if name not in sources:
+                sources[name]=[self.fingerprint(norm(line)) for line in lines]
+        return self.revision_index
+
+    def alignment(self,name=None):
+        if name in self.maps:return self.maps[name]
+        def seq(snapshot):
+            return snapshot.get('pdf',[]) if name is None else snapshot.get('sources',{}).get(name,[])
+        old,new=seq(self.previous),seq(self.snapshot())
+        # Trim unchanged ends before diffing; repeated vocabulary in books otherwise
+        # makes global alignment expensive. Retain local evidence at edit boundaries.
+        a=0;b=0;limit=min(len(old),len(new))
+        while a<limit and old[a]==new[a]:a+=1
+        while b<limit-a and old[-1-b]==new[-1-b]:b+=1
+        ends=len(old)-b,len(new)-b
+        ops=[('equal',0,a,0,a)]
+        if a<max(ends):
+            m=difflib.SequenceMatcher(None,old[a:ends[0]],new[a:ends[1]])
+            ops.extend((tag,i+a,j+a,k+a,l+a) for tag,i,j,k,l in m.get_opcodes())
+        ops.append(('equal',ends[0],len(old),ends[1],len(new)))
+        self.maps[name]=ops
+        return ops
+
+    def source_hint(self,item):
+        ref=item.get('anchor') or {}
+        if not ref or item.get('digest')!=self.previous.get('digest'):return
+        name=ref['file'];i=ref['line']-1
+        old=self.previous.get('sources',{}).get(name,[])
+        if not 0<=i<len(old) or old[i]!=self.fingerprint(ref['text']):return
+        try:
+            src=self.p.source(name);lines=self.lines(src)
+            for tag,a,b,c,d in self.alignment(name):
+                if a<=i<b:
+                    if tag=='equal':return src,c+i-a+1
+                    if tag=='replace' and d-c<=32:
+                        ranks=sorted((difflib.SequenceMatcher(None,ref['text'],norm(lines[n])).ratio(),n)
+                                     for n in range(c,d))
+                        if ranks and ranks[-1][0]>=.58 and (len(ranks)==1 or ranks[-1][0]-ranks[-2][0]>.12):
+                            return src,ranks[-1][1]+1
+                    return
+        except (ValueError,OSError):return
+
+    def aligned_word(self,item,ref):
+        self.text_map()
+        live=item.get('word') or ref
+        idx=live.get('index',-1)
+        old=self.previous.get('pdf',[])
+        if (item.get('digest')!=self.previous.get('digest') or not 0<=idx<len(old)
+                or old[idx]!=self.fingerprint(live['text'])):
+            return self.locate_word(ref)
+        hint=self.source_hint(item)
+        projected=None
+        if hint:
+            try:projected=self.position(*hint)
+            except (KeyError,ValueError,RuntimeError,OSError,subprocess.SubprocessError):pass
+        candidates=self.tokens[live['text']]
+        # Prefer the source line when two identical passages share the same PDF context.
+        if projected and len(candidates)>1:
+            pg,_,y=projected
+            nearby=[j for j in candidates if self.words[j][1]==pg and abs(self.words[j][3]-y)<10]
+            if len(nearby)==1 and len(candidates)>=live['count']:return self.words[nearby[0]]
+        for tag,a,b,c,d in self.alignment():
+            if not a<=idx<b:continue
+            if tag=='equal':
+                j=c+idx-a
+                if len(candidates)>=live['count'] and (len(candidates)==live['count'] or b-a>=4):
+                    if not projected or self.words[j][1]==projected[0]:
+                        return self.words[j]
+            # A single replacement between intact neighbours on the same
+            # edited source line is distinguishable from deleting a repeated word.
+            if (tag=='replace' and b-a==d-c==1 and live['count']==1 and not candidates and hint
+                    and idx>=2 and b+2<=len(old) and c>=2 and d+2<=len(self.words)):
+                new=self.snapshot()['pdf']
+                if old[idx-2:idx]==new[c-2:c] and old[b:b+2]==new[d:d+2]:
+                    return self.words[c]
+            break
+        if projected:
+            pg,_,y=projected
+            nearby=[j for j in candidates if self.words[j][1]==pg and abs(self.words[j][3]-y)<18]
+            if len(nearby)==1 and len(candidates)>=live['count']:return self.words[nearby[0]]
+        return self.locate_word(live) or self.locate_word(ref)
 
     def context(self,i):
         return [self.words[j][0] if 0<=j<len(self.words) else ''
@@ -143,7 +245,7 @@ class Review:
         if not choices:return
         _,i=min(choices)
         text,page,x,y,_,_=self.words[i]
-        item['word']=dict(text=text,x=x,y=y,context=self.context(i),count=len(self.tokens[text]))
+        item['word']=dict(index=i,text=text,x=x,y=y,context=self.context(i),count=len(self.tokens[text]))
 
     def locate_word(self,ref):
         self.text_map()
@@ -156,8 +258,8 @@ class Review:
         best,i=ranks[0]
         if best>=8 and (len(ranks)==1 or best-ranks[1][0]>=3):return self.words[i]
 
-    def anchor(self,item):
-        self.word_anchor(item)
+    def anchor(self,item,choose_word=True):
+        if choose_word:self.word_anchor(item)
         p=item['page'];x,y=item['pts'][:2]
         near=[(abs(y-b),txt,a,b) for txt,loc in self.text_map().items()
               for pg,a,b in loc if pg==p and abs(y-b)<26]
@@ -198,9 +300,9 @@ class Review:
     def relocate(self,item):
         if item.get("digest")==self.hash:
             item.pop("orphan",None)
-            if not item.get("word"):
+            if "index" not in (item.get("word") or {}):
                 self.word_anchor(item)
-                if item.get('word'):item.pop('geometry',None)
+                if item.get('word') and not item.get('geometry',{}).get('word'):item.pop('geometry',None)
             return
         if item.get("board"):
             item["digest"]=self.hash;return
@@ -224,16 +326,18 @@ class Review:
             base['last']=signature()
         word=base.get('word')
         if word:
-            result=self.locate_word(word)
+            result=self.aligned_word(item,word)
             if not result:
                 item['orphan']=True
                 return
             _,page,x,y,_,_=result
             place(page,x,y,word)
-            item['word']=dict(word,x=x,y=y)
+            i=self.word_indices[page,x,y]
+            token=self.words[i][0]
+            item['word']=dict(index=i,text=token,x=x,y=y,context=self.context(i),count=len(self.tokens[token]))
             item.pop('anchor',None)
             item.pop('rendered',None)
-            self.anchor(item)
+            self.anchor(item,False)
             return
         rendered=base.get('rendered',{})
         matches=self.text_map().get(rendered.get('text'),[]) if rendered else []
@@ -250,7 +354,7 @@ class Review:
             return
         try:
             ref=base['anchor']
-            src,n=self.locate(ref)
+            src,n=self.source_hint(item) or self.locate(ref)
             page,x,y=self.position(src,n)
             place(page,x,y,ref)
             item['anchor']=dict(ref,line=n,x=x,y=y)
@@ -260,7 +364,7 @@ class Review:
 
     def refresh(self):
         if self.last==self.p.rev:return
-        self.cache.clear(); self.position.cache_clear(); self.rendered=None
+        self.cache.clear(); self.position.cache_clear(); self.rendered=None; self.revision_index=None
         self.hash=digest(self.p.data or b'')
         self.scan()
         if self.p.data:
