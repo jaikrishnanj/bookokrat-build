@@ -16,7 +16,66 @@ import static io.leaftex.viewer.Ink.*;
 final class Desk {
     final Main a;final Reader r;final Ink ink;
     final LinearLayout tools;final HorizontalScrollView scroll;
-    final TextView handle,clock;
+    final TextView handle,clock,feedback;
+    String checking="";
+    boolean trackable(JSONObject j){
+        return j!=null && j.optString("board").isEmpty() &&
+            !j.optString("kind").equals("Bookmark") && !j.optString("kind").equals("Board");
+    }
+    boolean anchorMode(){return a.store.book.optJSONObject("anchors")!=null;}
+    String target(String id){
+        JSONObject anchors=a.store.book.optJSONObject("anchors");
+        return anchors==null?"":anchors.optString(id,"");
+    }
+    String state(String id,JSONObject j){
+        if(!anchorMode() || !trackable(j))return "";
+        if(a.store.changes.has(id))return "Pending";
+        if(j.optBoolean("orphan"))return "Unmatched";
+        return target(id).isEmpty()?"Not anchored":"Anchored";
+    }
+    String summary(){
+        if(!anchorMode())return a.store.changes.length()==0?"Saved":"Saved on device";
+        int ok=0,pending=0,lost=0;
+        for(Map.Entry<String,JSONObject> e:ink.items.entrySet()){
+            switch(state(e.getKey(),e.getValue())){
+                case "Anchored":ok++;break;
+                case "Pending":pending++;break;
+                case "Unmatched":case "Not anchored":lost++;break;
+            }
+        }
+        return "LeafAnchor · "+ok+" anchored"+(pending>0?" · "+pending+" pending":"")+(lost>0?" · "+lost+" unverified":"");
+    }
+    final Runnable hideFeedback=()->hideChip();
+    void hideChip(){feedback.setVisibility(View.GONE);}
+    void chip(String text,int color,int duration){
+        a.ui.removeCallbacks(hideFeedback);
+        if(r.slides || !anchorMode()){hideChip();return;}
+        feedback.setText(text);feedback.setBackground(SurfaceStyle.round(a,color,20));
+        feedback.setVisibility(View.VISIBLE);feedback.bringToFront();
+        if(duration>0)a.ui.postDelayed(hideFeedback,duration);
+    }
+    void pending(String id,JSONObject j){
+        if(!anchorMode() || !trackable(j))return;
+        checking=id;
+        chip(a.pair.isEmpty()?"Offline · anchor pending":"Checking anchor…",0xee344b50,0);
+    }
+    void anchorResult(boolean reset){
+        if(reset){checking="";hideChip();}
+        if(!anchorMode())return;
+        if(reset){
+            for(Iterator<String> it=a.store.changes.keys();it.hasNext();){
+                String id=it.next();pending(id,ink.items.get(id));
+            }
+            if(checking.isEmpty() && summary().contains("unverified"))chip("Check unmatched ink",0xff94451b,4200);
+        }
+        if(checking.isEmpty())return;
+        JSONObject j=ink.items.get(checking);
+        if(j==null){checking="";hideChip();return;}
+        if(a.store.changes.has(checking))return;
+        String id=checking;checking="";
+        if(state(id,j).equals("Anchored"))chip("✓  Anchored · "+target(id),0xf000604a,2400);
+        else chip("Not anchored · tap to review",0xff94451b,5000);
+    }
     final View curtain;final Extras extras;
     Reader second;
     long began;boolean timer;
@@ -61,6 +120,13 @@ final class Desk {
         a.stage.addView(clock,new FrameLayout.LayoutParams(-2,a.dp(32),Gravity.RIGHT|Gravity.TOP));
         curtain=new View(a);curtain.setVisibility(View.GONE);curtain.setOnClickListener(v->blank(0));
         a.stage.addView(curtain,-1,-1);
+        feedback=a.label("",14,Color.WHITE);feedback.setGravity(Gravity.CENTER);
+        feedback.setSingleLine(true);feedback.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        feedback.setMaxWidth(a.dp(330));feedback.setElevation(a.dp(3));feedback.setVisibility(View.GONE);
+        feedback.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        feedback.setOnClickListener(v->{hideChip();notes();});
+        FrameLayout.LayoutParams badge=new FrameLayout.LayoutParams(-2,a.dp(40),Gravity.BOTTOM|Gravity.CENTER_HORIZONTAL);
+        badge.setMargins(a.dp(12),0,a.dp(12),a.dp(16));a.stage.addView(feedback,badge);
         extras=new Extras(this);bar();
     }
     void installed(){extras.clearSearch();extras.closeProjection();closeSplit();blank(0);ink.chosen="";bar();}
@@ -152,7 +218,7 @@ final class Desk {
         add.accept("Open local PDF",()->a.startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("application/pdf").addCategory(Intent.CATEGORY_OPENABLE),51));
         add.accept("Saved documents",this::library);
         add.accept("Pair with Neovim",a::pairDialog);
-        choose("Leaf  /  "+(a.store.changes.length()==0?"Saved":"Saved on device"),labels.toArray(new String[0]),i->actions.get(i).run());
+        choose("Leaf  /  "+summary(),labels.toArray(new String[0]),i->actions.get(i).run());
     }
     void clearAnnotations(){
         String key=a.store.key;
@@ -217,7 +283,7 @@ final class Desk {
         choose("Saved on this tablet",names.toArray(new String[0]),i->a.store.offline(keys.get(i)));
     }
     void present(){
-        if(r.doc==null)return;int page=r.currentPage();r.savePosition();extras.closeProjection();closeSplit();blank(0);ink.board="";r.slides=!r.slides;extras.searchVisibility();
+        if(r.doc==null)return;int page=r.currentPage();r.savePosition();extras.closeProjection();closeSplit();blank(0);ink.board="";r.slides=!r.slides;hideChip();extras.searchVisibility();
         r.fling.forceFinished(true);
         a.bar.setVisibility(r.slides?View.GONE:View.VISIBLE);a.status.setVisibility(View.GONE);
         a.getWindow().getDecorView().setSystemUiVisibility(r.slides?5894:0);
@@ -287,11 +353,16 @@ final class Desk {
         ArrayList<String> names=new ArrayList<>(),keys=new ArrayList<>();
         for(Map.Entry<String,JSONObject> e:ink.items.entrySet()){
             JSONObject j=e.getValue();boolean lost=j.optBoolean("orphan");
+            String st=state(e.getKey(),j);
+            if(!st.isEmpty()){
+                String detail=st.equals("Anchored")?target(e.getKey()):j.optString("text",j.optString("kind"));
+                names.add(j.optInt("page")+"  ·  "+st+"  ·  "+detail);keys.add(e.getKey());continue;
+            }
             if(j.optString("kind").equals("Bookmark") || (!lost && !j.optString("kind").equals("Note")))continue;
             names.add((lost?"?  ":j.optBoolean("done")?"✓  ":"○  ")+j.optInt("page")+"    "+j.optString("text",j.optString("kind")));keys.add(e.getKey());
         }
         if(keys.isEmpty()){a.toast("Select Note in the pen menu, then touch a line.");return;}
-        AlertDialog panel=new AlertDialog.Builder(a).setTitle("Corrections  /  ? unmatched")
+        AlertDialog panel=new AlertDialog.Builder(a).setTitle(anchorMode()?"Annotations & anchors":"Corrections  /  ? unmatched")
             .setItems(names.toArray(new String[0]),(d,i)->review(keys.get(i))).setNegativeButton("Close",null).create();
         panel.show();Window w=panel.getWindow();w.setGravity(Gravity.RIGHT|Gravity.CENTER_VERTICAL);
         w.setLayout(Math.min(a.dp(420),a.stage.getWidth()),-1);

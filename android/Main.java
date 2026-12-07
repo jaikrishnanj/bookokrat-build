@@ -161,7 +161,7 @@ public class Main extends Activity {
     void message(String s){status.setText(s);status.setVisibility(s.isEmpty() || paper.slides?View.GONE:View.VISIBLE);}
     protected void onStart(){super.onStart();active=true;store.flush();poll();}
     protected void onStop(){paper.savePosition();store.flush();active=false; ui.removeCallbacks(tick);super.onStop();}
-    protected void onDestroy(){desk.extras.clearSearch();desk.extras.closeProjection();active=false;ui.removeCallbacks(store.push);net.shutdown();paper.clear();render.shutdown();store.disk.shutdown();super.onDestroy();}
+    protected void onDestroy(){ui.removeCallbacks(desk.hideFeedback);desk.extras.clearSearch();desk.extras.closeProjection();active=false;ui.removeCallbacks(store.push);net.shutdown();paper.clear();render.shutdown();store.disk.shutdown();super.onDestroy();}
     final Runnable tick=this::poll;
 
     // Only contact a literal loopback address, without proxies, cookies or redirects.

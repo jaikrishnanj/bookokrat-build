@@ -92,6 +92,7 @@ with tempfile.TemporaryDirectory() as td:
         compile_tex()
         wait(lambda:state()['rev']!=s['rev'])
         item=book()['items']['circle']
+        assert book()['anchors']['circle']=='sentence'
         assert not item.get('orphan') and item['pts'][0]>290,item
         print('PASS: live extmark moved the ink after compilation',flush=True)
 
@@ -104,7 +105,13 @@ with tempfile.TemporaryDirectory() as td:
         request('/book',dict(rev=state()['rev'],key=s['key'],changes={'math':dict(kind='Pen',page=2,pts=[180,395,1,216,403,1],digest=d['digest'])}))
         a=json.loads(Path('main.leafanchor.json').read_text())['tracks']['math']
         assert a['text']=='x^2+y^2',a
+        assert book()['anchors']['math']=='x^2+y^2'
         print('PASS: explicit formula anchor using LeafPin',flush=True)
+        b=book()
+        request('/book',dict(rev=state()['rev'],key=b['key'],changes={'blank':dict(kind='Pen',page=2,pts=[2,2,1,5,4,1],digest=b['digest'])}))
+        b=book()
+        assert 'blank' in b['items'] and 'blank' not in b['anchors']
+        print('PASS: saved mark on blank paper does not report verified',flush=True)
     finally:
         p.terminate()
         p.wait(timeout=5)

@@ -342,6 +342,26 @@ with tempfile.TemporaryDirectory() as td:
             dark.save(base/'out'/'dark-paper.png')
             assert sum(dark.crop((w//4,h//3,3*w//4,2*h//3)).resize((1,1)).getpixel((0,0)))<300
             print('PASS: independent dark PDF rendering',flush=True)
+            command('LeafAnchor on')
+            wait(lambda:Path('pair').read_text().strip() not in ('',pair))
+            pair=Path('pair').read_text().strip()
+            port,token=pair.split('-')
+            adb('reverse','tcp:'+port,'tcp:'+port)
+            adb('shell','am','start','-W','-n','io.leaftex.viewer/.Main','--es','pair',pair)
+            s=state()
+            b=book()
+            assert b['anchors']=={}
+            post({'word':dict(kind='Pen',page=2,pts=[211,253,1,256,266,1],digest=b['digest']),
+                  'blank':dict(kind='Pen',page=2,pts=[3,3,1,6,5,1],digest=b['digest'])})
+            assert book()['anchors']=={'word':'sentence'},book()['anchors']
+            time.sleep(2)
+            tap('Leaf')
+            wait(lambda:ui_has('1 anchored') and ui_has('1 unverified'))
+            screenshot().save(base/'out'/'anchor-menu.png')
+            tap('Corrections & unmatched ink')
+            wait(lambda:ui_has('Anchored · sentence') and ui_has('Not anchored'))
+            screenshot().save(base/'out'/'anchor-review.png')
+            print('PASS: LeafAnchor menu and per-mark verified and unverified states',flush=True)
         print('PASS: partial write ignored, new revision loaded, stale tap rejected',flush=True)
     finally:
         p.terminate()

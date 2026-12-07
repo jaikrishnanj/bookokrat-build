@@ -52,7 +52,13 @@ final class Store {
         }
         write(f,bytes);
     }
-    void dirty(String id,JSONObject j){Ink.put(changes,id,j==null?JSONObject.NULL:j);}
+    void dirty(String id,JSONObject j){
+        Ink.put(changes,id,j==null?JSONObject.NULL:j);
+        if(a.desk!=null){
+            if(j==null && id.equals(a.desk.checking)){a.desk.checking="";a.desk.hideChip();}
+            else a.desk.pending(id,j);
+        }
+    }
     void save(){
         if(key.isEmpty())return;
         generation++;
@@ -83,7 +89,9 @@ final class Store {
                         merge(result,false);
                     }
                 });
-            }catch(Exception e){a.ui.post(()->{sending=false;if(a.active)a.ui.postDelayed(push,3000);});}
+            }catch(Exception e){a.ui.post(()->{sending=false;
+                if(a.active && key.equals(k) && !a.desk.checking.isEmpty())a.desk.chip("Anchor pending · retrying",0xee344b50,0);
+                if(a.active)a.ui.postDelayed(push,3000);});}
         });
     }
     void merge(JSONObject next,boolean reset){
@@ -92,7 +100,7 @@ final class Store {
             String k=it.next();
             if(changes.isNull(k))map.remove(k);else Ink.put(map,k,changes.opt(k));
         }
-        book=next;a.paper.ink.replace(map,reset);save();
+        book=next;a.paper.ink.replace(map,reset);a.desk.anchorResult(reset);save();
     }
     void install(String k,String name,JSONObject next,JSONObject local){
         if(!key.equals(k)){

@@ -185,7 +185,11 @@ class Review:
                                 leafanchor.bind(self,k,item)
                         self.items[k]=item
                     self.p.check(req['rev'])
-            return dict(key=self.key,digest=self.hash,items=self.items,index=self.index,frames=self.frames,version=self.version)
+            result=dict(key=self.key,digest=self.hash,items=self.items,index=self.index,frames=self.frames,version=self.version)
+            if self.experimental:
+                result['anchors']={k:a['text'][:48] for k,a in self.tracks.items()
+                                   if k in self.items and not self.items[k].get('orphan')}
+            return result
 
     def edit(self,item):
         a=item.get('anchor')

@@ -49,3 +49,11 @@ overlays, verbatim, special build tools and complex math are not reliable.
 A single incompatible probe may invalidate the batch. Use a normal pdfLaTeX
 project with relative inputs and a literal backslash-begin-document command.
 Keep the .leafanchor.json file private: it contains source excerpts and ink.
+
+## Leaf 1.2 feedback
+
+Use the updated APK and companion together. In anchor mode a small badge
+shows checking, verified target, or an unverified mark. Tap it or open Leaf
+→ Corrections & unmatched ink for individual results. The Leaf menu shows
+totals across the document. Pending means verification has not returned yet.
+Saved without an anchor does not guarantee a mark will follow the next build.
