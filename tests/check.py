@@ -289,7 +289,7 @@ with tempfile.TemporaryDirectory() as td:
             tap('Find')
             def ui_has(text):
                 adb('shell','uiautomator','dump','/sdcard/leaf.xml')
-                return text.encode() in adb('shell','cat','/sdcard/leaf.xml')
+                return text.encode() in b' '.join(adb('shell','cat','/sdcard/leaf.xml').split())
             wait(lambda:ui_has('3 results for'),20)
             screenshot().save(base/'out'/'search-results.png')
             tap('Match 2 · Page 3')
