@@ -116,3 +116,29 @@ with tempfile.TemporaryDirectory() as td:
         check_target('repeat','function')
         check_target('replace','holomorphic')
         print('PASS: identical word windows, source insertion, one-word replacement and reversal across restarts')
+        # Android can still have pending ink when the next PDF is published.
+        r=book();data=r.book()
+        late=circle('holomorphic')
+        ch.write_text(source.replace('The selected',r'\newpage The selected'))
+        build()
+        r.book()
+        r.book(dict(key=r.key,rev=p.rev,changes={'pending':late}))
+        check_target('pending','holomorphic')
+        assert not late.get('orphan')
+        print('PASS: delayed Android ink anchored to the PDF it was drawn on')
+        before=r.book()['items']['pending']
+        original=before['pts'][:]
+        # Re-open the companion so this must use persisted layout information.
+        ch.write_text(ch.read_text()+r'\newpage Unrelated material on a later page.')
+        build()
+        r=book()
+        after=r.book()['items']['pending']
+        assert after['pts']==original and not after.get('orphan') and after['digest']==r.hash
+        print('PASS: unrelated page edit preserves exact ink across a companion restart')
+        from unittest.mock import patch
+        ch.write_text(ch.read_text()+r'\par Another unrelated sentence.')
+        build()
+        with patch('review.shutil.which',return_value=None):
+            after=book().book()['items']['pending']
+            assert not after.get('orphan') and after['pts']==original,after
+        print('PASS: missing PDF extraction falls back to SyncTeX')

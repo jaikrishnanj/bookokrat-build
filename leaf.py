@@ -14,12 +14,16 @@ def sync(root, *args):
     p = subprocess.run(['synctex', *args], cwd=root, env=env, timeout=5,
                        capture_output=True, text=True, errors='replace')
     fields = {}
+    boxes=[]
     for line in p.stdout.partition('SyncTeX result begin')[2].splitlines():
         key, sep, val = line.partition(':')
         if sep:
             fields.setdefault(key, val)
+            if key=='Page':boxes.append({})
+            if boxes and key in ('Page','h','v','H'):boxes[-1][key]=val
     if not fields:
         raise ValueError("No SyncTeX match. Compile with -synctex=1 and try a line of text.")
+    if boxes:fields['_boxes']=boxes
     return fields
 
 class Project:
