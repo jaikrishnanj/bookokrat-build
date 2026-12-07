@@ -1,10 +1,12 @@
 # Leaf 1.1 · Android PDF preview for Neovim in Termux
 
+Companion 1.3 clears annotations on every new PDF build. Export a copy before recompiling to keep them.
+
 See [REVIEW.md](REVIEW.md) for annotation, presentation, export and offline instructions.
 Install the signed Leaf.apk on Android 9 or newer. Run the following in Termux Launcher with a working LaTeX installation. This assumes the companion archive is in Downloads.
 
 ```sh
-pkg install python poppler
+pkg install python
 termux-setup-storage
 tar -xzf ~/storage/downloads/Leaf-Termux.tar.gz -C ~
 bash ~/Leaf-Termux/install.sh

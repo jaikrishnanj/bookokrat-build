@@ -1,6 +1,6 @@
-# Leaf 0.7 | Proofreading and presenting
+# Leaf companion 1.3 | Proofreading and presenting
 
-Install **both** downloads. Update Leaf in place, run the companion installer, and restart Neovim. Keep the same compiler and SyncTeX settings. Run `pkg install poppler` for word anchoring. Open the existing build once before editing so earlier marks can be indexed.
+Use the existing Leaf 1.1 APK. Update the Termux companion and restart Neovim. Export any marks you want to keep before updating or recompiling.
 
 ## First five minutes
 
@@ -45,9 +45,9 @@ Keep the Beamer .nav beside the PDF for frame grouping. Temporary ink follows ov
 
 ## Keeping reviews safe
 
-Leaf saves a private local copy and sends changes to **main.leaf.json** beside the master source. Commit the sidecar alongside the TeX files if you want it in Git. It contains handwriting, text snippets and note contents. Do not commit it to public repositories if the review is private. Use one active editor per project and sync changes before switching devices. Git conflicts require manual resolution.
+Editable notes and ink are stored in the project .leaf.json for the current PDF build. Reopening that build preserves annotations. Replacing or rewriting the PDF clears ink, highlights and notes, including scratch-page ink. Scratch sheets and bookmarks stay. Old offline strokes are discarded on reconnection to a newer build.
 
-Each anchored mark is moved by translation, not distorted to fit a new paragraph. The 1.2.1 companion stores one revision of source-line and PDF-token fingerprints in the project review file. It aligns those sequences after recompilation, using SyncTeX to distinguish repeated passages. A single unique replacement can follow the original mark when the surrounding PDF words and source agree. Open your existing build once before editing to establish the baseline. Leaf 1.1 for Android remains compatible. Deleted or ambiguous matches are kept as unmatched. Broader strokes use rendered lines or SyncTeX. This is best effort, especially with display math, repeated text, changed macros, large rewrites, or offline changes made against a different build. Review the **?** entries under Corrections. Choose **Reattach**, then finger-tap the correct place. Never rely on an automatic match for a final proofread. The build PDF and TeX files remain untouched.
+To preserve a marked-up copy, choose Leaf → Document view & export → Export annotated PDF before recompiling. Pick a different filename; Leaf exports a flattened copy. It never modifies the compiler output.
 
 
 ## Reading and drawing shortcuts (0.6)

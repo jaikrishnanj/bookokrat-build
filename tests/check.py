@@ -230,8 +230,8 @@ with tempfile.TemporaryDirectory() as td:
         compile_tex()
         wait(lambda:state()['rev']!=s['rev'])
         assert state()['jump'] is None
-        assert book()['items']['note']['done']
-        if device: assert any(v['kind'] in ('Pen','Line') for v in book()['items'].values())
+        assert not book()['items']
+        print('PASS: compilation clears notes and ink',flush=True)
         try: request('/inverse',hit)
         except HTTPError as e: assert e.code==400
         else: raise AssertionError('stale page accepted')
@@ -251,7 +251,7 @@ with tempfile.TemporaryDirectory() as td:
             adb('shell','input','stylus','swipe','230','580','440','630','260')
             time.sleep(.8)
             adb('shell','am','start','-W','-n','io.leaftex.viewer/.Main','--es','pair',pair,'--ez','switch_focus','true')
-            wait(lambda:len(book()['items'])>=3,15)
+            wait(lambda:len(book()['items'])==1,15)
             print('PASS: offline ink merged on reconnection',flush=True)
             baseline=set(book()['items'])
             tap('Leaf')
