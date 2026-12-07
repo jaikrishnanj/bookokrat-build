@@ -146,6 +146,10 @@ with tempfile.TemporaryDirectory() as td:
             wait(lambda:ink_span()>full*1.2,12)
             screenshot().save(base/'out'/'cropped.png')
             print('PASS: long press page counter restores cropped fit',flush=True)
+            adb('shell','input','swipe','480','840','480','840','900')
+            adb('shell','uiautomator','dump','/sdcard/leaf.xml')
+            assert b'Scratchboard here' not in adb('shell','cat','/sdcard/leaf.xml')
+            print('PASS: resting a finger does not open the scratchboard dialog',flush=True)
         def book():return request('/book')
         def post(changes):return request('/book',dict(key=s['key'],rev=s['rev'],changes=changes))
         if device:
