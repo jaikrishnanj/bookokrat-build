@@ -25,7 +25,7 @@ final class SurfaceStyle {
             case "scratch pages":return "pages";
             case "scratch paper":return "paper";
             case "insert scratch page here":return "addpage";
-            case "delete scratch page":case "clear temporary ink":return "clear";
+            case "remove all annotations":case "delete scratch page":case "clear temporary ink":return "clear";
             case "corrections & unmatched ink":return "notes";
             case "theorems, sections & labels":return "list";
             case "find pdf text":return "search";
@@ -86,7 +86,7 @@ final class SurfaceStyle {
             public Object getItem(int i){return names[i];}
             public long getItemId(int i){return i;}
             public View getView(int i,View recycled,ViewGroup parent){
-                String name=names[i];boolean danger=name.startsWith("Delete ");
+                String name=names[i];boolean danger=name.startsWith("Delete ") || name.equals("Remove all annotations");
                 boolean first=i==0 || home&&groups.contains(name),last=i==names.length-1 || home&&groups.contains(names[i+1]);
                 LinearLayout frame=new LinearLayout(a);frame.setPadding(0,a.dp(first&&i>0?10:2),0,0);
                 TextView t=a.label(name,16,danger?0xff932e25:0xff203a32);t.setSingleLine(false);

@@ -1,4 +1,4 @@
-# Leaf 1.0 · Android PDF preview for Neovim in Termux
+# Leaf 1.1 · Android PDF preview for Neovim in Termux
 
 See [REVIEW.md](REVIEW.md) for annotation, presentation, export and offline instructions.
 Install the signed Leaf.apk on Android 9 or newer. Run the following in Termux Launcher with a working LaTeX installation. This assumes the companion archive is in Downloads.
@@ -25,14 +25,14 @@ If you already compile with VimTeX or another watcher, Leaf starts automatically
 | Action | Control |
 |---|---|
 | Forward search | `:LeafView` or local leader then `lv` (normally `\lv`) after starting |
-| Inverse search | Double-tap at cropped fit, or Ctrl-click text at any zoom |
+| Inverse search | Double-tap or Ctrl-click text at any zoom |
 | Scroll or zoom | Swipe, wheel, pinch or Ctrl-wheel; tap page count to jump to a page; long-press to toggle cropped and full width |
 | Reconnect | `:LeafOpen`; if Android blocks launching, open Leaf yourself, tap Leaf and paste the `:LeafPair` code |
 | End session | `:LeafStop` or close the launching Neovim |
 
 Leaf follows Android light and dark mode while retaining original PDF colours. In **Leaf → Document view & export**, choose **Dark PDF pages** for inverted reading colours or **Auto-hide toolbar** to hide tools as you scroll down. Scroll up or tap once to bring them back. Exports, scratch paper and presentations keep their original colours.
     
-Double-tap to reset zoom, then double-tap at fit width for inverse SyncTeX. Android Back retraces jumps. On Android 15+, tap internal PDF links to jump directly. Text search retries compatibility forms, ligatures, spaced symbols and line-break hyphenation when a page has no literal hits; it needs searchable text and Android-provided match bounds. Hold the primary or secondary stylus button before touching down for eraser or laser, if supported. Leaf remembers the last writing settings. Two private on-device review snapshots provide recovery when the current JSON is unreadable. Keep the project's .leaf.json in your own backups too.
+Double-tap for inverse SyncTeX at any zoom. Hold the page number to toggle width. Leaf → Remove all annotations clears ink and notes, including on scratch pages, in one undoable action. Bookmarks and pages remain. Android Back retraces jumps. On Android 15+, tap internal PDF links to jump directly. Text search retries compatibility forms, ligatures, spaced symbols and line-break hyphenation when a page has no literal hits; it needs searchable text and Android-provided match bounds. Hold the primary or secondary stylus button before touching down for eraser or laser, if supported. Leaf remembers the last writing settings. Two private on-device review snapshots provide recovery when the current JSON is unreadable. Keep the project's .leaf.json in your own backups too.
 
 Opening a TeX buffer automatically starts Leaf once per project detected by VimTeX (otherwise once per Neovim session). Set `vim.g.leaf_auto = 0` to disable this or `vim.g.leaf_auto_open = 0` to start the connection silently. The viewer defaults to cropped content fit to width; pinch inward or Ctrl-wheel down to restore margins, or long-press the page count.
 

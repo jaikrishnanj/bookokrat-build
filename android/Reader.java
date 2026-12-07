@@ -210,8 +210,7 @@ final class Reader extends View {
                 float x=e.getX(),y=e.getY();
                 if(previousTap!=0 && now-previousTap<=450 && Math.hypot(x-tapX,y-tapY)<=app.dp(32)){
                     previousTap=0;
-                    if(secondary || app.pair.isEmpty() || Math.abs(zoom-1)>.01f || Math.abs(dx)>1)fit();
-                    else hit(e);
+                    if(!secondary && !app.pair.isEmpty())hit(e);
                 }else{previousTap=now;tapX=x;tapY=y;
                     if(!secondary){
                         if(app.bar.getVisibility()!=VISIBLE){app.desk.readingBar(true);return true;}

@@ -345,7 +345,7 @@ final class Ink {
         if(moving){
             for(String k:selected){
                 JSONObject v=items.get(k);if(v==null)continue;
-                JSONObject m=copy(v);put(m,"pts",translate(v.optJSONArray("pts"),mx,my));m.remove("anchor");m.remove("rendered");items.put(k,m);
+                JSONObject m=copy(v);put(m,"pts",translate(v.optJSONArray("pts"),mx,my));m.remove("word");m.remove("geometry");m.remove("anchor");m.remove("rendered");items.put(k,m);
             }moving=false;
         }else if(active.contains("Eraser"))erase(active.startsWith("Partial"),false);
         else if(snapped || !(scribble() && erase(false,true))){
@@ -370,7 +370,7 @@ final class Ink {
             JSONObject j=copy(original);
             put(j,"pts",translate(j.optJSONArray("pts"),x-rect.centerX(),y-rect.centerY()));
             put(j,"page",p);put(j,"board",board);put(j,"digest",a.store.digest());put(j,"overlay",r.slides);
-            j.remove("anchor");j.remove("rendered");j.remove("orphan");
+            j.remove("word");j.remove("geometry");j.remove("anchor");j.remove("rendered");j.remove("orphan");
             String id=uid();items.put(id,j);selected.add(id);
         }
         changed(old);

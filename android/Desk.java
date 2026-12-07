@@ -142,6 +142,7 @@ final class Desk {
                 add.accept("Slide thumbnails",extras::thumbnails);
                 add.accept("Presentation controls",this::presentationMenu);
             }
+            add.accept("Remove all annotations",this::clearAnnotations);
             add.accept(ink.hidden?"Show annotations":"Hide annotations",extras::visibility);
             if(!ink.selected.isEmpty())add.accept("Copy selection",ink::copySelection);
             if(!ink.clipboard.isEmpty())add.accept("Paste selection",ink::paste);
@@ -152,6 +153,25 @@ final class Desk {
         add.accept("Saved documents",this::library);
         add.accept("Pair with Neovim",a::pairDialog);
         choose("Leaf  /  "+(a.store.changes.length()==0?"Saved":"Saved on device"),labels.toArray(new String[0]),i->actions.get(i).run());
+    }
+    void clearAnnotations(){
+        String key=a.store.key;
+        Reader.Doc doc=r.doc;
+        HashSet<String> ids=new HashSet<>();
+        for(Map.Entry<String,JSONObject> entry:ink.items.entrySet()){
+            String kind=entry.getValue().optString("kind");
+            if(!kind.equals("Board") && !kind.equals("Bookmark"))ids.add(entry.getKey());
+        }
+        if(ids.isEmpty() && ink.temp.isEmpty()){a.toast("No annotations to remove");return;}
+        new AlertDialog.Builder(a).setTitle("Remove all annotations?")
+            .setMessage("Remove all ink, highlights and notes from this document, including scratch pages and unmatched marks? Scratch pages and bookmarks will remain.")
+            .setNegativeButton("Cancel",null).setPositiveButton("Remove",(dialog,which)->{
+                if(doc!=r.doc || !key.equals(a.store.key)){a.toast("Document changed. Try again.");return;}
+                JSONObject before=ink.all();ink.remember();
+                for(String id:ids)ink.items.remove(id);
+                ink.selected.clear();ink.chosen="";ink.temp.clear();ink.changed(before);
+                a.toast("Annotations removed · Undo to restore");
+            }).show();
     }
     void navigationMenu(){
         choose("Page navigation",new String[]{"Page thumbnails","Go to page","Back in history","Forward in history","Next match","Previous match","Clear search","Add bookmark"},i->{
@@ -297,7 +317,7 @@ final class Desk {
             String k=ink.chosen;ink.chosen="";if(!ink.items.containsKey(k))return;
             JSONObject old=ink.all(),j=copy(ink.items.get(k));ink.remember();
             put(j,"page",i+1);put(j,"pts",Ink.translate(j.optJSONArray("pts"),px-x(j),py-y(j)));
-            j.remove("anchor");j.remove("rendered");j.remove("orphan");put(j,"digest",a.store.digest());ink.items.put(k,j);ink.changed(old);return;
+            j.remove("word");j.remove("geometry");j.remove("anchor");j.remove("rendered");j.remove("orphan");put(j,"digest",a.store.digest());ink.items.put(k,j);ink.changed(old);return;
         }
         for(Map.Entry<String,JSONObject> e:ink.items.entrySet()){
             JSONObject j=e.getValue();

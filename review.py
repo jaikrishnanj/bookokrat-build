@@ -1,4 +1,5 @@
 """Project review state. All coordinates are PDF points measured from top left."""
+import unicodedata, collections
 import hashlib, json, os, re, tempfile, difflib, functools, fcntl
 import shutil, subprocess, xml.etree.ElementTree as ET
 from pathlib import Path
@@ -98,19 +99,65 @@ class Review:
     def text_map(self):
         if self.rendered is not None:return self.rendered
         self.rendered={}
+        self.words=[]
+        self.pages=collections.defaultdict(list)
+        self.tokens=collections.defaultdict(list)
         if not shutil.which('pdftotext'):return self.rendered
         try:
-            xml=subprocess.run(['pdftotext','-bbox-layout',str(self.p.pdf),'-'],check=True,timeout=12,
+            xml=subprocess.run(['pdftotext','-bbox-layout','-','-'],input=self.p.data,check=True,timeout=12,
                                stdout=subprocess.PIPE,stderr=subprocess.DEVNULL).stdout
             for page,el in enumerate(ET.fromstring(xml).findall('.//{*}page'),1):
                 for line in el.findall('.//{*}line'):
+                    for w in line.findall('{*}word'):
+                        token=unicodedata.normalize('NFKC',w.text or '').strip('.,;:!?()[]“”‘’"')
+                        if not token:continue
+                        x,y,u,v=(float(w.get(key)) for key in ('xMin','yMin','xMax','yMax'))
+                        i=len(self.words)
+                        self.pages[page].append(i)
+                        self.tokens[token].append(i)
+                        self.words.append((token,page,(x+u)/2,(y+v)/2,u-x,v-y))
                     phrase=norm(' '.join(w.text or '' for w in line.findall('{*}word')))
                     if len(phrase)>=12:
                         self.rendered.setdefault(phrase,[]).append((page,float(line.get('xMin')),float(line.get('yMin'))))
         except Exception:self.rendered={}
         return self.rendered
 
+    def context(self,i):
+        return [self.words[j][0] if 0<=j<len(self.words) else ''
+                for j in (i-1,i+1,i-2,i+2,i-3,i+3,i-4,i+4)]
+
+    def word_anchor(self,item):
+        if item.get('board') or item.get('kind') in ('Board','Bookmark'):return
+        pts=item['pts']
+        xs,ys=pts[::3],pts[1::3]
+        width,height=max(xs)-min(xs),max(ys)-min(ys)
+        cx,cy=(max(xs)+min(xs))/2,(max(ys)+min(ys))/2
+        self.text_map()
+        choices=[]
+        for i in self.pages[item['page']]:
+            text,page,x,y,w,h=self.words[i]
+            if abs(cx-x)>w/2+3 or abs(cy-y)>h/2+5:continue
+            if width>w*1.65+12 or height>h*2.5+6:continue
+            if width>8 and width<w*.45:continue
+            choices.append((((cx-x)/max(4,w))**2+((cy-y)/max(4,h))**2,i))
+        if not choices:return
+        _,i=min(choices)
+        text,page,x,y,_,_=self.words[i]
+        item['word']=dict(text=text,x=x,y=y,context=self.context(i),count=len(self.tokens[text]))
+
+    def locate_word(self,ref):
+        self.text_map()
+        candidates=self.tokens[ref['text']]
+        if not candidates:return
+        if len(candidates)==ref['count']==1:return self.words[candidates[0]]
+        def score(i):
+            return sum(weight for weight,a,b in zip((8,8,4,4,2,2,1,1),ref['context'],self.context(i)) if a and a==b)
+        ranks=sorted(((score(i),i) for i in candidates),reverse=True)
+        best,i=ranks[0]
+        if best>=8 and (len(ranks)==1 or best-ranks[1][0]>=3):return self.words[i]
+
     def anchor(self,item):
+        self.word_anchor(item)
         p=item['page'];x,y=item['pts'][:2]
         near=[(abs(y-b),txt,a,b) for txt,loc in self.text_map().items()
               for pg,a,b in loc if pg==p and abs(y-b)<26]
@@ -150,7 +197,11 @@ class Review:
 
     def relocate(self,item):
         if item.get("digest")==self.hash:
-            item.pop("orphan",None);return
+            item.pop("orphan",None)
+            if not item.get("word"):
+                self.word_anchor(item)
+                if item.get('word'):item.pop('geometry',None)
+            return
         if item.get("board"):
             item["digest"]=self.hash;return
         # Keep a fixed reference for each coordinate system. Switching from
@@ -161,7 +212,7 @@ class Review:
         base=item.get('geometry',{})
         if not base or base.get('last')!=signature():
             base=dict(points=pts[:],page=item['page'])
-            for name in ('anchor','rendered'):
+            for name in ('anchor','rendered','word'):
                 if item.get(name):base[name]=item[name].copy()
             item['geometry']=base
         def place(page,x,y,ref):
@@ -171,6 +222,19 @@ class Review:
                 pts[i+1]=base['points'][i+1]+dy
             item.update(page=page,digest=self.hash,orphan=False)
             base['last']=signature()
+        word=base.get('word')
+        if word:
+            result=self.locate_word(word)
+            if not result:
+                item['orphan']=True
+                return
+            _,page,x,y,_,_=result
+            place(page,x,y,word)
+            item['word']=dict(word,x=x,y=y)
+            item.pop('anchor',None)
+            item.pop('rendered',None)
+            self.anchor(item)
+            return
         rendered=base.get('rendered',{})
         matches=self.text_map().get(rendered.get('text'),[]) if rendered else []
         if len(matches)==1:
@@ -218,10 +282,10 @@ class Review:
                         if item is None:self.items.pop(k,None);continue
                         pts=item['pts']
                         if len(pts)<3 or len(pts)%3 or any(not isinstance(x,(int,float)) or abs(x)>1e6 for x in pts):raise ValueError('Invalid stroke')
-                        if not item.get('anchor') and not item.get('rendered') and not item.get('orphan'):
+                        if not item.get('anchor') and not item.get('rendered') and not item.get('word') and not item.get('orphan'):
                             item.pop('geometry',None)
                         if item.get('digest')!=self.hash:self.relocate(item)
-                        elif not item.get("anchor") and not item.get("orphan") and not item.get("board"): self.anchor(item)
+                        elif not item.get("anchor") and not item.get("word") and not item.get("orphan") and not item.get("board"): self.anchor(item)
                         self.items[k]=item
                     self.p.check(req['rev'])
             return dict(key=self.key,digest=self.hash,items=self.items,index=self.index,frames=self.frames,version=self.version)

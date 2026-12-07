@@ -58,3 +58,35 @@ with tempfile.TemporaryDirectory() as td:
         restored=book().book()['items']['pen']
         assert restored['pts']==original,(restored['pts'],original)
     print('PASS: exact ink coordinates after three edit/revert cycles')
+    if shutil.which('pdftotext'):
+        import math
+        def target(r):
+            r.text_map()
+            return next(w for i,w in enumerate(r.words) if w[0]=='sentence' and r.words[i+1][0]=='to')
+        r=book()
+        data=r.book()
+        _,page,x,y,w,h=target(r)
+        pts=[]
+        for k in range(33):
+            angle=k*math.pi/16
+            pts.extend([x+(w/2+3)*math.cos(angle),y+(h/2+2)*math.sin(angle),.7])
+        mark=dict(kind='Pen',page=page,pts=pts[:],digest=data['digest'])
+        r.book(dict(key=r.key,rev=p.rev,changes={'circle':mark}))
+        assert mark['word']['text']=='sentence' and mark['word']['count']==2
+        for change in ['new ', 'some additional words in the middle of the paragraph to force a line break ',r'\newpage ']:
+            ch.write_text(saved.replace('Double-tap this',change+'Double-tap this'))
+            build()
+            r=book()
+            moved=r.book()['items']['circle']
+            _,pg,u,v,_,_=target(r)
+            assert not moved.get('orphan') and moved['page']==pg
+            assert abs(moved['pts'][0]-pts[0]-(u-x))<1e-6 and abs(moved['pts'][1]-pts[1]-(v-y))<1e-6
+            assert (pg,u,v)!=(page,x,y)
+        ch.write_text(saved.replace('this sentence to','this phrase to'))
+        build()
+        assert book().book()['items']['circle']['orphan']
+        ch.write_text(saved)
+        build()
+        restored=book().book()['items']['circle']
+        assert not restored.get('orphan') and restored['pts']==pts
+        print('PASS: circled repeated word follows horizontal edits, wrap and page break; deletion and exact recovery')

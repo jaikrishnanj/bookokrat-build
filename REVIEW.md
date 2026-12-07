@@ -1,6 +1,6 @@
 # Leaf 0.7 | Proofreading and presenting
 
-Install **both** downloads. Update Leaf in place, run the companion installer, and restart Neovim. Keep the same compiler and SyncTeX settings. Optional: `pkg install poppler` adds pdftotext for a second way of matching text after reflow.
+Install **both** downloads. Update Leaf in place, run the companion installer, and restart Neovim. Keep the same compiler and SyncTeX settings. Run `pkg install poppler` for word anchoring. Open the existing build once before editing so earlier marks can be indexed.
 
 ## First five minutes
 
@@ -47,7 +47,7 @@ Keep the Beamer .nav beside the PDF for frame grouping. Temporary ink follows ov
 
 Leaf saves a private local copy and sends changes to **main.leaf.json** beside the master source. Commit the sidecar alongside the TeX files if you want it in Git. It contains handwriting, text snippets and note contents. Do not commit it to public repositories if the review is private. Use one active editor per project and sync changes before switching devices. Git conflicts require manual resolution.
 
-Each anchored mark is moved by translation, not distorted to fit a new paragraph. Leaf uses a unique rendered line when available and source context with SyncTeX otherwise. This is best effort, especially with display math, repeated text, changed macros, large rewrites, or offline changes made against a different build. Review the **?** entries under Corrections. Choose **Reattach**, then finger-tap the correct place. Never rely on an automatic match for a final proofread. The build PDF and TeX files remain untouched.
+Each anchored mark is moved by translation, not distorted to fit a new paragraph. Leaf uses word boxes and neighbouring words for targeted marks. Deleted or ambiguous matches are kept as unmatched. Broader strokes use rendered lines or SyncTeX. This is best effort, especially with display math, repeated text, changed macros, large rewrites, or offline changes made against a different build. Review the **?** entries under Corrections. Choose **Reattach**, then finger-tap the correct place. Never rely on an automatic match for a final proofread. The build PDF and TeX files remain untouched.
 
 
 ## Reading and drawing shortcuts (0.6)
