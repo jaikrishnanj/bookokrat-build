@@ -297,6 +297,11 @@ final class Reader extends View {
         return Math.max(0,pageWidth(i)+(margin?180*scales[i]:0)-getWidth());
     }
     float maxY(){return Math.max(0,top[doc.n]-getHeight());}
+    void scrollByKey(int direction){
+        fling.forceFinished(true);
+        dy+=direction*app.dp(56);
+        clamp();invalidate();
+    }
     void clamp(){dy=Math.max(0,Math.min(dy,maxY()));float m=maxX();dx=Math.max(-m,Math.min(dx,m));}
     public void computeScroll(){
         if(doc!=null && fling.computeScrollOffset()){

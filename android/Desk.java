@@ -329,8 +329,16 @@ final class Desk {
     }
     boolean key(int k,KeyEvent e){
         if(r.doc==null)return false;
+        int vertical=k==KeyEvent.KEYCODE_DPAD_DOWN?1:k==KeyEvent.KEYCODE_DPAD_UP?-1:0;
+        boolean scroll=vertical!=0 && !r.canvasMode() && e.hasNoModifiers();
+        if(e.getRepeatCount()>0){
+            if(scroll)r.scrollByKey(vertical);
+            return vertical!=0 || k==KeyEvent.KEYCODE_DPAD_RIGHT || k==KeyEvent.KEYCODE_DPAD_LEFT;
+        }
         if(r.blank!=0 && k!=KeyEvent.KEYCODE_B && k!=KeyEvent.KEYCODE_W && k!=KeyEvent.KEYCODE_BACK){blank(0);return true;}
         if(extras.key(k,e))return true;
+        if(scroll){r.scrollByKey(vertical);return true;}
+        if(vertical!=0 && !r.canvasMode())return false;
         if(k==KeyEvent.KEYCODE_ESCAPE)return back();
         if(k==KeyEvent.KEYCODE_PAGE_DOWN || k==KeyEvent.KEYCODE_DPAD_RIGHT || k==KeyEvent.KEYCODE_DPAD_DOWN || k==KeyEvent.KEYCODE_MEDIA_NEXT || (r.slides && (k==62 || k==66 || k==25))){r.advance(1);return true;}
         if(k==KeyEvent.KEYCODE_PAGE_UP || k==KeyEvent.KEYCODE_DPAD_LEFT || k==KeyEvent.KEYCODE_DPAD_UP || k==KeyEvent.KEYCODE_MEDIA_PREVIOUS || (r.slides && (k==24))){r.advance(-1);return true;}

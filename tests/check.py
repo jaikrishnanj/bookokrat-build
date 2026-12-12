@@ -192,14 +192,13 @@ with tempfile.TemporaryDirectory() as td:
             adb('shell','input','keyevent','66')
             time.sleep(.8)
             print('PASS: toolbar page jump and Android Back history',flush=True)
-            for arrow,expected in [('KEYCODE_DPAD_UP',1),('KEYCODE_DPAD_DOWN',2),
-                                   ('KEYCODE_DPAD_LEFT',1),('KEYCODE_DPAD_RIGHT',2)]:
+            for arrow,expected in [('KEYCODE_DPAD_LEFT',1),('KEYCODE_DPAD_RIGHT',2)]:
                 adb('shell','input','keyevent',arrow)
                 def page_changed():
                     adb('shell','uiautomator','dump','/sdcard/leaf.xml')
                     return f'text="{expected} / 2"'.encode() in adb('shell','cat','/sdcard/leaf.xml')
                 wait(page_changed)
-            print('PASS: all four arrow keys turn pages in normal reading mode',flush=True)
+            print('PASS: horizontal arrows turn pages in normal reading mode',flush=True)
             tap('Laser')
             adb('shell','input','stylus','swipe','150','780','910','780','1250')
             glow=screenshot()

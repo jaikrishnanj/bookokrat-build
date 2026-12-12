@@ -30,7 +30,7 @@ public class Main extends Activity {
     }
     public void onBackPressed(){if(!desk.back())super.onBackPressed();}
     public boolean dispatchKeyEvent(KeyEvent e){
-        if(desk!=null && e.getAction()==KeyEvent.ACTION_DOWN && e.getRepeatCount()==0
+        if(desk!=null && e.getAction()==KeyEvent.ACTION_DOWN
                 && desk.key(e.getKeyCode(),e))return true;
         return super.dispatchKeyEvent(e);
     }
