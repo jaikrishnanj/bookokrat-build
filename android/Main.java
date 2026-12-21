@@ -28,6 +28,10 @@ public class Main extends Activity {
         new AlertDialog.Builder(this).setTitle(heading).setView(t).setPositiveButton("Save",(d,i)->result.accept(t.getText().toString()))
             .setNegativeButton("Cancel",null).show();
     }
+    public void onRequestPermissionsResult(int code,String[] perms,int[] grants){
+        super.onRequestPermissionsResult(code,perms,grants);
+        if(code==65 && grants.length>0 && grants[0]==0 && paper.slides)desk.lecture.toggleVoice();
+    }
     public void onBackPressed(){if(!desk.back())super.onBackPressed();}
     public boolean dispatchTouchEvent(MotionEvent e){
         if(desk!=null && paper.slides && desk.work.locked){
@@ -65,6 +69,10 @@ public class Main extends Activity {
         if(result!=RESULT_OK || data==null || data.getData()==null)return;
         if(req==51)store.standalone(data.getData());
         if(req==52)desk.export(data.getData());
+        if(req==53){
+            if(paper.doc!=desk.editableDoc || paper.doc==null){toast("Document changed · retry export");return;}
+            Editable.export(this,data.getData());
+        }
     }
     String pair="", rev="", seen="";
     boolean active, busy, switchFocus;
@@ -186,7 +194,7 @@ public class Main extends Activity {
     void toast(String s){ Toast.makeText(this,s,Toast.LENGTH_SHORT).show(); }
     void message(String s){if(!s.contentEquals(status.getText()))status.setText(s);status.setVisibility(s.isEmpty() || paper.slides?View.GONE:View.VISIBLE);}
     protected void onStart(){super.onStart();active=true;store.flush();poll();}
-    protected void onStop(){paper.savePosition();store.flush();active=false; ui.removeCallbacks(tick);super.onStop();}
+    protected void onStop(){desk.lecture.stop();paper.savePosition();store.flush();active=false; ui.removeCallbacks(tick);super.onStop();}
     protected void onDestroy(){ui.removeCallbacks(desk.hideFeedback);desk.extras.clearSearch();desk.extras.closeProjection();active=false;ui.removeCallbacks(store.push);net.shutdown();desk.closeSplit();paper.clear();render.shutdown();store.disk.shutdown();super.onDestroy();}
     final Runnable tick=this::poll;
 

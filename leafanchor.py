@@ -133,7 +133,13 @@ def candidates(r,key,item):
             for n in range(max(0,row-1),min(len(lines),row+2)):
                 line=lines[n].split('%',1)[0]
                 if any(z in line for z in ('\\begin','\\end','\\input','\\include','\\def','\\newcommand')):continue
+                # Treat complete inline formulas as units. Never probe inside a command.
+                maths=list(re.finditer(r'(?<![\\$])\$(?!\$)[^$\n]{1,180}\$(?!\$)|\\\(.{1,180}?\\\)',line))
+                for m in maths:
+                    if line[:m.start()].count('{')==line[:m.start()].count('}'):
+                        spans.append((src,n,*m.span()))
                 for m in re.finditer(r'(?<![\\\w])[^\W_]+(?!\w)',line):
+                    if any(eq.start()<=m.start()<eq.end() for eq in maths):continue
                     if line[:m.start()].count('{')!=line[:m.start()].count('}'):continue
                     if line[:m.start()].count('$')%2:continue
                     spans.append((src,n,*m.span()))
@@ -143,11 +149,14 @@ def candidates(r,key,item):
 def bind(r,key,item,x,y,explicit,spans):
     page=item['page'];pts=item['pts']
     choices=[]
+    xs=pts[::3];ys=pts[1::3];left,right=min(xs),max(xs)
+    wide=item.get('kind')=='Highlighter' or (right-left>28 and max(ys)-min(ys)<10)
     for k in spans:
         box=r.measured.get(k)
         if not box:continue
         p,l,b,u=box
-        if explicit or (p==page and l-4<=x<=u+4 and b-14<=y<=b+6):
+        overlaps=wide and l<=right and u>=left and b-12<=y<=b+7
+        if explicit or (p==page and ((l-4<=x<=u+4 and b-14<=y<=b+6) or overlaps)):
             choices.append((abs(x-(l+u)/2)+2*abs(y-b+4),k))
     if not choices:
         r.emit(event='info',message='Mark saved without a verified target. Try selecting the source with :LeafPin.')
@@ -157,6 +166,7 @@ def bind(r,key,item,x,y,explicit,spans):
     a=describe(r,span)
     a.update(origin=[(l+u)/2,b],points=pts[:],delta=page-p)
     r.tracks[key]=a
+    if item.get('kind')=='Highlighter':item['anchor']=dict(file=a['file'],line=a['row']+1)
 
 def relocate(r):
     spans={key:resolve(r,key,a) for key,a in r.tracks.items() if key in r.items}
@@ -173,4 +183,4 @@ def relocate(r):
         pts=a['points'][:]
         for j in range(0,len(pts),3):pts[j]+=dx;pts[j+1]+=dy
         item.update(page=page+a['delta'],pts=pts,orphan=False,digest=r.hash)
-        if item['kind']=='Note':item['anchor']=dict(file=a['file'],line=a['row']+1)
+        if item['kind'] in ('Note','Highlighter'):item['anchor']=dict(file=a['file'],line=a['row']+1)

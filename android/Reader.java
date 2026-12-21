@@ -75,7 +75,7 @@ final class Reader extends View {
         -.86f,0,0,0,238, 0,-.86f,0,0,242, 0,0,-.86f,0,240, 0,0,0,1,0});
     final Main app;
     final Ink ink;
-    boolean slides,margin,secondary;
+    boolean slides,margin,secondary,paged;
     int slide,blank;
     final ArrayDeque<JSONObject> backStack=new ArrayDeque<>(),forwardStack=new ArrayDeque<>();
     JSONObject location(){
@@ -105,7 +105,7 @@ final class Reader extends View {
     }
     void navigate(int p,float y){
         rememberLocation();ink.board="";go(p);
-        if(y>=0 && !slides){dy=pageY(slide)+y*scales[slide]-getHeight()*.35f;clamp();invalidate();}
+        if(y>=0 && !slides && !paged){dy=pageY(slide)+y*scales[slide]-getHeight()*.35f;clamp();invalidate();}
     }
     String locationKey="";
     void savePosition(){
@@ -154,6 +154,7 @@ final class Reader extends View {
     float originY(int i){if(!board().isEmpty())return getHeight()/2f-factor(i)*viewport()[1];return canvasMode()?(getHeight()-factor(i)*(board().isEmpty()?doc.h[i]:1050))/2:pageY(i)-dy;}
     void go(int p){
         if(doc==null)return;
+        if(!secondary && app.desk!=null)app.desk.selection.clear();
         fling.forceFinished(true);slide=Math.max(0,Math.min(doc.n-1,p-1));blank=0;
         dy=top[slide];clamp();invalidate();
     }
@@ -162,12 +163,13 @@ final class Reader extends View {
         if(doc==null)return;
         String sheet=board();
         if(!sheet.isEmpty()){ink.board="";if(step<0){invalidate();return;}}
-        else if(!secondary && step>0 && app.desk.nextBoard(currentPage()))return;
+        else if(!secondary && !app.desk.study.spread && step>0 && app.desk.nextBoard(currentPage()))return;
+        if(!secondary && app.desk.study.spread)step*=2;
         int target=currentPage()+step;
         if(target<1 || target>doc.n){invalidate();return;}
         if(ink.frame(currentPage())!=ink.frame(target)){ink.temp.clear();if(slides){ink.undo.clear();ink.redo.clear();}}
         go(target);
-        if(!secondary && step<0)app.desk.nextBoard(target);
+        if(!secondary && !app.desk.study.spread && step<0)app.desk.nextBoard(target);
     }
     void changeMargin(){
         int p=currentPage();margin=!margin;zoom=1;dx=0;layoutPages();go(p);
@@ -211,6 +213,7 @@ final class Reader extends View {
             float distance;public boolean onDown(MotionEvent e){distance=0;return true;}
             public boolean onScroll(MotionEvent e,MotionEvent b,float x,float y){
                 if(!board().isEmpty()){if(!multi)pan(x,y);return true;}
+                if(paged)return true;
                 if(!multi){
                     if(!secondary && !canvasMode()){
                         distance=distance*y<0?y:distance+y;
@@ -219,6 +222,13 @@ final class Reader extends View {
                     dx+=x;dy+=y;clamp();invalidate();}return true;
             }
             public boolean onFling(MotionEvent e,MotionEvent b,float x,float y){
+                if(paged && !multi && board().isEmpty()){
+                    if(Math.max(Math.abs(x),Math.abs(y))>app.dp(120)){
+                        int step=(Math.abs(x)>Math.abs(y)?x:y)<0?1:-1;
+                        if(secondary && app.desk.study.spread)app.paper.advance(step);else advance(step);
+                    }
+                    return true;
+                }
                 if(!multi && doc!=null && board().isEmpty()){
                     fling.fling((int)dx,(int)dy,(int)-x,(int)-y,-(int)maxX(),(int)maxX(),0,(int)maxY());
                     postInvalidateOnAnimation();
@@ -228,7 +238,9 @@ final class Reader extends View {
                 if(!ink.chosen.isEmpty())return;
                 if(doc!=null && !secondary && !canvasMode() && !multi){
                     int i=pageAt(e.getY());float px=(e.getX()-left(i))/scales[i],py=(e.getY()-pageY(i)+dy)/scales[i];
-                    previousTap=0;PdfTools.inspect(app.desk,i,px,py,true);
+                    previousTap=0;
+                    if(Build.VERSION.SDK_INT>=35)app.desk.selection.begin(i,px,py);
+                    else app.desk.near(i+1,px,py);
                 }
             }
             public boolean onSingleTapUp(MotionEvent e){
@@ -267,17 +279,22 @@ final class Reader extends View {
     float height(int i){return scales[i]*(lower[i]-upper[i]);}
     float pageWidth(int i){return scales[i]*doc.w[i];}
     float left(int i){
+        if(paged)return (getWidth()-pageWidth(i))/2;
         float w=pageWidth(i), vw=getWidth();
         if(margin)return -Math.max(0,Math.min(dx,Math.max(0,w+180*scales[i]-vw)));
         float center=vw/2-doc.ink[i].centerX()*scales[i];
         return Math.max(vw-w,Math.min(0,center-dx));
     }
-    float pageY(int i){return top[i]-upper[i]*scales[i];}
+    float pageY(int i){if(paged)return top[i]+(getHeight()-doc.h[i]*scales[i])/2;return top[i]-upper[i]*scales[i];}
     void layoutPages(){
         float vw=Math.max(1,getWidth());
         top=new float[doc.n+1];scales=new float[doc.n];upper=new float[doc.n];lower=new float[doc.n];
         float crop=Math.max(0,Math.min(1,(zoom-.45f)/.55f));
         for(int i=0;i<doc.n;i++){
+            if(paged){
+                scales[i]=Math.min(vw/doc.w[i],Math.max(1,getHeight())/(float)doc.h[i]);
+                upper[i]=0;lower[i]=doc.h[i];top[i+1]=top[i]+Math.max(1,getHeight());continue;
+            }
             RectF r=doc.ink[i];
             scales[i]=zoom>=1 ? vw/r.width()*zoom : vw/(doc.w[i]+crop*(r.width()-doc.w[i]));
             upper[i]=r.top*crop;
@@ -298,7 +315,7 @@ final class Reader extends View {
         dx=xOffset*scales[i];dy=fresh?0:top[i]+(point-upper[i])*scales[i];clamp();invalidate();
     }
     void scale(float z,float x,float y){
-        if(doc==null)return;
+        if(doc==null || paged)return;
         int i=index(dy+y);
         float px=(x-left(i))/scales[i], py=(dy+y-pageY(i))/scales[i];
         zoom=Math.max(.45f,Math.min(5,z));layoutPages();
@@ -312,7 +329,7 @@ final class Reader extends View {
         if(doc!=null && w>0){
             fling.forceFinished(true);
             int i=index(dy);float x=dx/scales[i],y=(dy-pageY(i))/scales[i];
-            layoutPages();dx=x*scales[i];dy=pageY(i)+y*scales[i];clamp();invalidate();
+            layoutPages();dx=x*scales[i];dy=paged?top[i]:pageY(i)+y*scales[i];clamp();invalidate();
         }
     }
     float maxX(){
@@ -325,7 +342,12 @@ final class Reader extends View {
         dy+=direction*app.dp(56);
         clamp();invalidate();
     }
-    void clamp(){dy=Math.max(0,Math.min(dy,maxY()));float m=maxX();dx=Math.max(-m,Math.min(dx,m));}
+    void clamp(){
+        dy=Math.max(0,Math.min(dy,maxY()));
+        if(paged && getHeight()>0)dy=Math.round(dy/getHeight())*getHeight();
+        float m=maxX();dx=Math.max(-m,Math.min(dx,m));
+        if(app.desk!=null)app.desk.study.sync(this);
+    }
     public void computeScroll(){
         if(doc!=null && fling.computeScrollOffset()){
             dx=fling.getCurrX();dy=fling.getCurrY();clamp();postInvalidateOnAnimation();
@@ -336,6 +358,7 @@ final class Reader extends View {
     public boolean onTouchEvent(MotionEvent e){
         if(doc==null)return true;
         int action=e.getActionMasked();
+        if(!secondary && (app.desk.lecture.touch(e) || app.desk.selection.touch(e)))return true;
         if(action==MotionEvent.ACTION_DOWN){
             rejectedTouch=e.getToolType(0)==MotionEvent.TOOL_TYPE_FINGER &&
                 (e.getTouchMajor(0)>app.dp(38) || android.os.SystemClock.uptimeMillis()<ink.blockUntil);
@@ -391,7 +414,7 @@ final class Reader extends View {
         }
         if(doc!=null && e.getActionMasked()==MotionEvent.ACTION_SCROLL){
             float v=e.getAxisValue(MotionEvent.AXIS_VSCROLL);
-            if(canvasMode()){advance(v>0?-1:1);return true;}
+            if(canvasMode() || paged){(secondary && app.desk.study.spread?app.paper:this).advance(v>0?-1:1);return true;}
             fling.forceFinished(true);
             if((e.getMetaState()&KeyEvent.META_CTRL_ON)!=0)scale(zoom*(float)Math.pow(1.15,v),e.getX(),e.getY());
             else{dy-=app.dp(60)*v;dx-=app.dp(60)*e.getAxisValue(MotionEvent.AXIS_HSCROLL);clamp();invalidate();}
@@ -402,7 +425,7 @@ final class Reader extends View {
     void hit(MotionEvent e){
         if(doc==null || secondary)return;
         float y=e.getY()+dy;int i=index(y);
-        if(y>=top[i] && y<=top[i]+height(i))
+        if(y>=pageY(i) && y<=pageY(i)+doc.h[i]*scales[i])
             app.inverse(i+1,(e.getX()-left(i))/scales[i],(y-pageY(i))/scales[i]);
     }
     void jump(JSONObject j){
@@ -412,7 +435,7 @@ final class Reader extends View {
         rememberLocation();app.desk.blank(0);ink.board="";slide=i;blank=0;fling.forceFinished(true);mark=i;
         float x=(float)j.optDouble("x"),y=(float)j.optDouble("y");
         box=new RectF(x,y,x+(float)j.optDouble("w"),y+(float)j.optDouble("h"));
-        dy=pageY(i)+box.centerY()*scales[i]-getHeight()*.38f;
+        dy=paged?top[i]:pageY(i)+box.centerY()*scales[i]-getHeight()*.38f;
         dx=zoom<=1?0:(box.centerX()-doc.ink[i].centerX())*scales[i];clamp();
         expiry=0;invalidate();
     }
@@ -454,7 +477,7 @@ final class Reader extends View {
                 if(b==null || b.getWidth()<px)load(i,px);
                 if(b!=null)c.drawBitmap(b,null,area,paint);
             }
-            c.save();c.clipRect(area);c.translate(x,y);c.scale(s,s);if(sheet)app.desk.extras.paper(c,board());ink.draw(c,i+1,board());if(!sheet)searchPaint(c,i);c.restore();
+            c.save();c.clipRect(area);c.translate(x,y);c.scale(s,s);if(sheet)app.desk.extras.paper(c,board());ink.draw(c,i+1,board());if(!sheet){searchPaint(c,i);if(!secondary)app.desk.lecture.draw(c,doc.w[i],doc.h[i]);}c.restore();
             return;
         }
         int first=index(dy), center=index(dy+getHeight()*.4f);
@@ -464,7 +487,7 @@ final class Reader extends View {
             float y=top[i]-dy;
             float x=left(i),s=scales[i],py=pageY(i)-dy;
             RectF r=new RectF(x,py,x+pageWidth(i),py+doc.h[i]*s);
-            c.save();c.clipRect(0,y,getWidth(),y+height(i));
+            c.save();c.clipRect(0,y,getWidth(),y+(paged?getHeight():height(i)));
             boolean dark=app.paper.nightPaper;
             paint.setColor(dark?0xff131715:Color.WHITE);c.drawRect(r,paint);
             Bitmap b=cache.get(i);
@@ -472,9 +495,9 @@ final class Reader extends View {
             int px=Math.max(1,Math.min(Math.min(4096,cap),(int)(Math.ceil(pageWidth(i)/256)*256)));
             if(b==null || (!pinch.isInProgress() && b.getWidth()<px))load(i,px);
             if(b!=null){paint.setColorFilter(dark?reverse:null);c.drawBitmap(b,null,r,paint);paint.setColorFilter(null);}
-            if(margin){paint.setColor(dark?0xff28342e:0xfffffbec);c.drawRect(r.right,py,r.right+180*s,r.bottom,paint);}
+            if(margin && !paged){paint.setColor(dark?0xff28342e:0xfffffbec);c.drawRect(r.right,py,r.right+180*s,r.bottom,paint);}
             c.save();c.translate(x,py);c.scale(s,s);
-            if(!secondary){ink.draw(c,i+1,"");searchPaint(c,i);}
+            if(!secondary){ink.draw(c,i+1,"");searchPaint(c,i);app.desk.selection.draw(c,i);}
             c.restore();
             if(mark==i && b!=null && expiry==0){
                 expiry=SystemClock.uptimeMillis()+3500;postInvalidateDelayed(3550);

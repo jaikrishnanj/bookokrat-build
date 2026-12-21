@@ -314,6 +314,10 @@ final class Extras {
         nextLabel=a.label("Next slide",13,Color.WHITE);presenter.addView(nextLabel,-1,a.dp(34));
         nextImage=new ImageView(a);nextImage.setScaleType(ImageView.ScaleType.FIT_CENTER);presenter.addView(nextImage,-1,0);
         nextImage.setLayoutParams(new LinearLayout.LayoutParams(-1,0,1));
+        desk.lecture.notes=a.label("",15,Color.WHITE);desk.lecture.notes.setTextColor(Color.WHITE);
+        desk.lecture.notes.setSingleLine(false);desk.lecture.notes.setTextIsSelectable(true);
+        ScrollView notePane=new ScrollView(a);notePane.addView(desk.lecture.notes,-1,-2);
+        presenter.addView(notePane,new LinearLayout.LayoutParams(-1,0,1));
         LinearLayout nav=new LinearLayout(a);for(String label:new String[]{"‹","›","×"}){
             TextView v=a.label(label,24,Color.WHITE);v.setGravity(Gravity.CENTER);nav.addView(v,new LinearLayout.LayoutParams(0,a.dp(40),1));
             v.setOnClickListener(w->{if(label.equals("×"))closeProjection();else r.advance(label.equals("‹")?-1:1);});
@@ -339,7 +343,7 @@ final class Extras {
                     }else{
                         Bitmap b=r.cache.get(i);if(b!=null)c.drawBitmap(b,null,new RectF(0,0,w,h),paint);
                     }
-                    ink.draw(c,i+1,r.board());c.restore();
+                    ink.draw(c,i+1,r.board());desk.lecture.draw(c,w,h);c.restore();
                 }
             };projection.setContentView(projectionCanvas);projection.show();
         }catch(Exception e){projection=null;projectionCanvas=null;a.toast("External display unavailable; showing rehearsal view");}
@@ -359,6 +363,7 @@ final class Extras {
         }catch(OutOfMemoryError error){a.toast("Insufficient memory to freeze");}
     }
     void closeProjection(){
+        desk.lecture.notes=null;
         frozen=null;
         if(projection!=null){projection.dismiss();projection=null;projectionCanvas=null;}
         if(presenter!=null){a.stage.removeView(presenter);presenter=null;nextImage=null;r.setLayoutParams(new FrameLayout.LayoutParams(-1,-1));}
@@ -369,7 +374,7 @@ final class Extras {
         if(projectionCanvas!=null)projectionCanvas.invalidate();
         Reader.Doc d=r.doc;int next=r.slide+1;
         if(previewDoc==d && previewPage==next)return;
-        previewDoc=d;previewPage=next;nextImage.setImageDrawable(null);
+        desk.lecture.updateNotes();previewDoc=d;previewPage=next;nextImage.setImageDrawable(null);
         nextLabel.setText(next<d.n?"Next  ·  "+(next+1)+" / "+d.n:"End of presentation");
         if(next>=d.n)return;
         a.render.execute(()->{
@@ -408,7 +413,7 @@ final class Extras {
         switch(i){
             case 0:search();break;case 1:nextMatch(1);break;case 2:nextMatch(-1);break;
             case 3:r.history(true);break;case 4:r.history(false);break;case 5:visibility();break;
-            case 6:bookmark();break;case 7:thumbnails();break;case 8:ink.copySelection();break;case 9:ink.paste();break;
+            case 6:bookmark();break;case 7:thumbnails();break;case 8:if(desk.selection.page>=0)desk.selection.act("Copy");else ink.copySelection();break;case 9:ink.paste();break;
             case 10:desk.present();break;case 11:ink.history(true);break;case 12:ink.history(false);break;
             case 13:desk.select("Pen");break;case 14:desk.select("Laser");break;
             case 15:desk.work.lock();break;case 16:freeze();break;

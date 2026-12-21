@@ -75,15 +75,16 @@ final class Workspace {
         if(code==null)a.store.offline(k);
         else{a.connect(code);a.seen=jumps.getOrDefault(k,"");}
     }
-    void attach(String id){
+    void attach(String id){attach(Collections.singleton(id));}
+    void attach(Set<String> ids){
         if(!desk.anchorMode() || a.pair.isEmpty()){a.toast("Connect to Neovim with LeafAnchor enabled");return;}
-        if(a.store.changes.has(id)){a.store.flush();a.toast("Wait for this mark to sync, then retry");return;}
+        if(ids.stream().anyMatch(a.store.changes::has)){a.store.flush();a.toast("Wait for this mark to sync, then retry");return;}
         Reader.Doc doc=r.doc;
         new AlertDialog.Builder(a).setTitle("Anchor to selected TeX")
-            .setMessage("In Neovim select one saved word on a single line and run :LeafPin. Return here and tap Attach. The centre of this mark will move to that word.")
+            .setMessage("In Neovim select one saved word on a single line and run :LeafPin. Return here and tap Attach. The selected marks will move together, centred on that word.")
             .setNegativeButton("Cancel",null).setPositiveButton("Attach",(d,i)->{
-                if(doc!=r.doc || a.store.changes.has(id)){a.toast("Document changed. Select the mark again.");return;}
-                a.action(obj("cmd","attach","id",id,"rev",a.rev),v->{
+                if(doc!=r.doc || ids.stream().anyMatch(a.store.changes::has)){a.toast("Document changed. Select the mark again.");return;}
+                a.action(obj("cmd","attach","ids",new JSONArray(ids),"rev",a.rev),v->{
                     if(doc!=r.doc)return;
                     if(!v.has("page")){a.toast("Update the Leaf companion");return;}
                     r.navigate(v.optInt("page"),(float)v.optDouble("y"));

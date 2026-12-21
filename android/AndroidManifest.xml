@@ -1,6 +1,8 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="io.leaftex.viewer" android:versionCode="20" android:versionName="1.5.0">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="io.leaftex.viewer" android:versionCode="21" android:versionName="1.6.0">
  <uses-sdk android:minSdkVersion="28" android:targetSdkVersion="35"/>
  <uses-permission android:name="android.permission.INTERNET"/>
+ <uses-permission android:name="android.permission.RECORD_AUDIO"/>
+ <queries><intent><action android:name="android.speech.RecognitionService"/></intent></queries>
  <application android:enableOnBackInvokedCallback="false" android:allowBackup="false" android:usesCleartextTraffic="true" android:label="Leaf" android:icon="@drawable/leaf" android:theme="@style/LeafTheme">
   <activity android:name=".Main" android:exported="true" android:launchMode="singleTask" android:configChanges="orientation|screenSize|smallestScreenSize|keyboardHidden|keyboard|screenLayout" android:resizeableActivity="true">
    <intent-filter>

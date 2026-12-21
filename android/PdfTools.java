@@ -31,7 +31,7 @@ final class PdfTools {
                     float yy=link.getDestination().getYCoordinate();
                     a.ui.post(()->{
                         if(doc!=r.doc || a.isDestroyed())return;
-                        if(hold)desk.preview(dest,false,yy);else r.navigate(dest,yy);
+                        if(hold)desk.study.pin(dest,yy);else r.navigate(dest,yy);
                     });return;
                 }
                 for(PdfPageLinkContent link:p.getLinkContents())if(contains(link.getBounds(),x,y)){
@@ -49,7 +49,7 @@ final class PdfTools {
                     });return;
                 }
             }catch(Exception ignored){}
-            if(hold)a.ui.post(()->{if(doc==r.doc && !a.isDestroyed() && desk.ink.tool.equals("Hand"))text(desk,i,x,y);});
+
         });
     }
     static void text(Desk desk,int i,float x,float y){
@@ -93,7 +93,7 @@ final class PdfTools {
     // Match a short line at reading height. Repeated passages keep the previous position.
     static void follow(Reader r,Doc next){
         Doc old=r.doc;
-        if(Build.VERSION.SDK_INT<35 || old==null || r.canvasMode() || r.getHeight()==0)return;
+        if(Build.VERSION.SDK_INT<35 || old==null || r.paged || r.canvasMode() || r.getHeight()==0)return;
         float screen=r.getHeight()*.4f;
         int page=r.index(r.dy+screen);
         float y=(r.dy+screen-r.pageY(page))/r.scales[page];

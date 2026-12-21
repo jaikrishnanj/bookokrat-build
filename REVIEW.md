@@ -1,4 +1,4 @@
-# Leaf companion 1.5 | Proofreading and presenting
+# Leaf companion 1.6 | Proofreading and presenting
 
 Use the matching APK and companion. Update the Termux companion and restart Neovim. Export any marks you want to keep before updating or recompiling.
 

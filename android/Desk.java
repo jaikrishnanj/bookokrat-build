@@ -76,7 +76,7 @@ final class Desk {
         if(state(id,j).equals("Anchored"))chip("✓  Anchored · "+target(id),0xf000604a,2400);
         else chip("Not anchored · tap to review",0xff94451b,5000);
     }
-    final View curtain;final Extras extras;final Workspace work;
+    final View curtain;final Extras extras;final Workspace work;final Study study;final Selection selection;final Lecture lecture;
     Reader second;
     long began;boolean timer;
 
@@ -127,9 +127,9 @@ final class Desk {
         feedback.setOnClickListener(v->{hideChip();notes();});
         FrameLayout.LayoutParams badge=new FrameLayout.LayoutParams(-2,a.dp(40),Gravity.BOTTOM|Gravity.CENTER_HORIZONTAL);
         badge.setMargins(a.dp(12),0,a.dp(12),a.dp(16));a.stage.addView(feedback,badge);
-        extras=new Extras(this);work=new Workspace(this);bar();
+        extras=new Extras(this);work=new Workspace(this);study=new Study(this);selection=new Selection(this);lecture=new Lecture(this);bar();
     }
-    void installed(){work.installed();extras.clearSearch();if(extras.frozen==null)extras.closeProjection();closeSplit();blank(0);ink.chosen="";bar();}
+    void installed(){study.reset();work.installed();extras.clearSearch();if(extras.frozen==null)extras.closeProjection();closeSplit();blank(0);ink.chosen="";bar();}
     void icon(String label,String name,boolean selected,Runnable f){
         ImageButton v=new ImageButton(a);
         int id=a.getResources().getIdentifier("ink_"+name,"drawable",a.getPackageName());
@@ -146,7 +146,7 @@ final class Desk {
         LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(a.dp(40),a.dp(40));
         lp.setMargins(a.dp(2),a.dp(4),a.dp(2),a.dp(4));tools.addView(v,lp);
     }
-    void select(String tool){ink.tool=tool;ink.selected.clear();r.invalidate();bar();}
+    void select(String tool){selection.clear();lecture.mode=0;ink.tool=tool;ink.selected.clear();r.invalidate();bar();}
     void toggle(){
         if(!r.slides)return;
         boolean opening=a.bar.getVisibility()!=View.VISIBLE;
@@ -186,12 +186,16 @@ final class Desk {
     void choose(String title,String[] names,IntConsumer f){
         SurfaceStyle.show(a,title,names,f);
     }
+    Reader.Doc editableDoc;
     void menu(){
         ArrayList<String> labels=new ArrayList<>();ArrayList<Runnable> actions=new ArrayList<>();
         BiConsumer<String,Runnable> add=(s,f)->{labels.add(s);actions.add(f);};
         if(r.doc!=null){
             add.accept(r.slides?"End presentation":"Present full screen",this::present);
             if(r.slides){
+                add.accept(lecture.voice==null?"Start offline voice":"Stop voice",lecture::toggleVoice);
+                add.accept(lecture.mode==1?"Hide spotlight":"Spotlight",()->lecture.effect(1));
+                add.accept(lecture.mode==2?"Hide curtain":"Progressive reveal",()->lecture.effect(2));
                 add.accept(work.locked?"Unlock touch":"Lock touch",work::lock);
                 if(extras.projectionCanvas!=null)add.accept(extras.frozen==null?"Freeze audience display":"Resume audience display",extras::freeze);
             }
@@ -206,7 +210,18 @@ final class Desk {
             add.accept("Remove all annotations",this::clearAnnotations);
             add.accept("Theorems, sections & labels",this::outline);
             if(!r.slides){
+                add.accept("Reading layout & sync",study::layouts);
+                add.accept("Pin visible passage",()->{
+                    int i=r.currentPage()-1;study.pin(i+1,Math.max(0,(r.dy-r.pageY(i))/r.scales[i]));
+                });
                 add.accept("Find PDF text",extras::search);
+                add.accept("Filter annotations",study::filter);
+                if(anchorMode())add.accept("Anchor group to TeX",study::group);
+                add.accept("Export editable PDF",()->{
+                    editableDoc=r.doc;
+                    a.startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT).setType("application/pdf")
+                        .addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_TITLE,"Leaf-editable.pdf"),53);
+                });
                 add.accept("Select & copy page text",()->PdfTools.text(this,r.currentPage()-1,-1,-1));
                 add.accept("Recover annotations",work::recover);
                 if(!extras.matches.isEmpty())add.accept("Search results",extras::results);
@@ -219,11 +234,13 @@ final class Desk {
             add.accept(ink.hidden?"Show annotations":"Hide annotations",extras::visibility);
             if(!ink.selected.isEmpty())add.accept("Copy selection",ink::copySelection);
             if(!ink.clipboard.isEmpty())add.accept("Paste selection",ink::paste);
+            add.accept(lecture.palette==null?"Show floating tools":"Hide floating tools",lecture::show);
+            add.accept("Customise floating tools",lecture::configure);
             add.accept("Writing tools & settings",this::writingMenu);
             if(!r.slides)add.accept("Document view & export",this::documentMenu);
         }
         add.accept("Open local PDF",()->a.startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("application/pdf").addCategory(Intent.CATEGORY_OPENABLE),51));
-        add.accept("Saved documents",this::library);
+        add.accept("Recent documents",this::library);
         if(!a.pair.isEmpty())add.accept("Compilation diagnostics",work::diagnostics);
         add.accept("Pair with Neovim",a::pairDialog);
         choose("Leaf  /  "+summary(),labels.toArray(new String[0]),i->actions.get(i).run());
@@ -282,15 +299,10 @@ final class Desk {
                     .putExtra(Intent.EXTRA_TITLE,a.store.fileName.replaceFirst("(?i)\\.pdf$","")+"-review.pdf"),52);break;}
         });
     }
-    void library(){
-        ArrayList<String> keys=new ArrayList<>(),names=new ArrayList<>();
-        for(File f:a.getFilesDir().listFiles()){
-            if(!f.getName().matches("[a-f0-9]{64}\\.json"))continue;
-            try{String k=f.getName().substring(0,64);String name=Store.read(f).optString("name");keys.add(k);names.add(name+"  ·  "+k.substring(0,6));}catch(Exception ignored){}
-        }
-        choose("Saved on this tablet",names.toArray(new String[0]),i->a.store.offline(keys.get(i)));
-    }
+    void library(){study.recent(false);}
     void present(){
+        selection.clear();lecture.stop();lecture.mode=0;
+        for(View v:study.pins)v.setVisibility(r.slides?View.VISIBLE:View.GONE);
         if(r.doc==null)return;int page=r.currentPage();r.savePosition();extras.closeProjection();closeSplit();blank(0);ink.board="";r.slides=!r.slides;work.locked=false;handle.setText("✎");work.drawTabs();hideChip();extras.searchVisibility();
         r.fling.forceFinished(true);
         a.bar.setVisibility(r.slides?View.GONE:View.VISIBLE);a.status.setVisibility(View.GONE);
@@ -324,6 +336,8 @@ final class Desk {
         r.invalidate();
     }
     boolean back(){
+        if(selection.page>=0){selection.clear();return true;}
+        if(lecture.mode!=0){lecture.effect(0);return true;}
         if(r.slides && a.bar.getVisibility()==View.VISIBLE){toggle();return true;}
         if(r.blank!=0){blank(0);return true;}
         if(!ink.board.isEmpty()){ink.board="";r.invalidate();return true;}
@@ -338,7 +352,7 @@ final class Desk {
     boolean key(int k,KeyEvent e){
         if(r.doc==null)return false;
         int vertical=k==KeyEvent.KEYCODE_DPAD_DOWN?1:k==KeyEvent.KEYCODE_DPAD_UP?-1:0;
-        boolean scroll=vertical!=0 && !r.canvasMode() && e.hasNoModifiers();
+        boolean scroll=vertical!=0 && !r.paged && !r.canvasMode() && e.hasNoModifiers();
         if(e.getRepeatCount()>0){
             if(scroll)r.scrollByKey(vertical);
             return vertical!=0 || k==KeyEvent.KEYCODE_DPAD_RIGHT || k==KeyEvent.KEYCODE_DPAD_LEFT;
@@ -369,10 +383,15 @@ final class Desk {
             default:return false;
         }return true;
     }
-    void notes(){
+    void notes(){notes(null);}
+    void notes(Predicate<JSONObject> filter){
         ArrayList<String> names=new ArrayList<>(),keys=new ArrayList<>();
         for(Map.Entry<String,JSONObject> e:ink.items.entrySet()){
             JSONObject j=e.getValue();boolean lost=j.optBoolean("orphan");
+            if(filter!=null){
+                if(!filter.test(j) || j.optString("kind").equals("Board") || j.optString("kind").equals("Bookmark"))continue;
+                names.add(j.optInt("page")+" · "+j.optString("kind")+" · "+j.optString("text",j.optString("quote","")));keys.add(e.getKey());continue;
+            }
             String st=state(e.getKey(),j);
             if(!st.isEmpty()){
                 String detail=st.equals("Anchored")?target(e.getKey()):j.optString("text",j.optString("kind"));
@@ -381,7 +400,7 @@ final class Desk {
             if(j.optString("kind").equals("Bookmark") || (!lost && !j.optString("kind").equals("Note")))continue;
             names.add((lost?"?  ":j.optBoolean("done")?"✓  ":"○  ")+j.optInt("page")+"    "+j.optString("text",j.optString("kind")));keys.add(e.getKey());
         }
-        if(keys.isEmpty()){a.toast("Select Note in the pen menu, then touch a line.");return;}
+        if(keys.isEmpty()){a.toast(filter!=null?"No matches":"Select Note in the pen menu, then touch a line.");return;}
         AlertDialog panel=new AlertDialog.Builder(a).setTitle(anchorMode()?"Annotations & anchors":"Corrections  /  ? unmatched")
             .setItems(names.toArray(new String[0]),(d,i)->{
                 String key=keys.get(i);JSONObject item=ink.items.get(key);
@@ -411,7 +430,7 @@ final class Desk {
     void review(String id){
         JSONObject j=ink.items.get(id);if(j==null)return;
         choose(j.optString("text",j.optString("kind")),new String[]{"Show on page","Jump to Neovim",j.optBoolean("done")?"Reopen":"Resolve","Edit note","Move to next tap","Delete mark","Anchor to selected TeX"},i->{
-            if(i==0){r.rememberLocation();ink.board=j.optString("board");r.go(j.optInt("page"));r.dy=Math.max(0,r.pageY(r.slide)+y(j)*r.scales[r.slide]-r.getHeight()*.4f);r.clamp();
+            if(i==0){r.rememberLocation();ink.board=j.optString("board");r.go(j.optInt("page"));if(!r.paged)r.dy=Math.max(0,r.pageY(r.slide)+y(j)*r.scales[r.slide]-r.getHeight()*.4f);r.clamp();
                 if(j.optBoolean("orphan"))a.toast("Unmatched · choose Reattach to move this mark");}
             if(i==1){a.store.flush();a.action(obj("cmd","select","id",id),v->a.focusEditor());}
             if(i==2)modify(id,"done",!j.optBoolean("done"));
@@ -455,10 +474,11 @@ final class Desk {
         });
     }
     void near(int p,float x,float y){
-        choose("Page "+p,new String[]{"Scratchboard here","Add correction","Preview this page"},i->{
+        choose("Page "+p,new String[]{"Scratchboard here","Add correction","Preview this page","Copy LaTeX here"},i->{
             if(i==0)newBoard("Scratch · "+p+" / "+Math.round(y),p,true,obj("x",x,"y",y));
             if(i==1)a.input("Correction","",t->{if(!t.isEmpty())ink.insert(obj("kind","Note","page",p,"text",t,"digest",a.store.digest(),"pts",new JSONArray(Arrays.asList(x,y,1))));});
             if(i==2)preview(p,false,y);
+            if(i==3){RectF at=new RectF(x,y,x,y);selection.latex(p,at,at,"");}
         });
     }
     void newBoard(String title,int p,boolean theorem,JSONObject pos){
@@ -510,23 +530,27 @@ final class Desk {
         d.show();
     }
     void closeSplit(){
+        study.linked=study.spread=false;
         if(second==null)return;
         second.clear();a.stage.removeView(second);second=null;
         r.setLayoutParams(new FrameLayout.LayoutParams(-1,-1));
     }
     void split(){
         if(second!=null){closeSplit();return;}
-        File f=a.store.path(a.store.key,".pdf");int page=r.currentPage();Reader.Doc original=r.doc;
+        splitFile(a.store.path(a.store.key,".pdf"));
+    }
+    void splitFile(File f){
+        int page=r.currentPage();Reader.Doc original=r.doc;
         a.net.execute(()->{
             try{Reader.Doc d=new Reader.Doc(f);a.ui.post(()->{
                 if(original!=r.doc || second!=null || a.isDestroyed()){d.close();return;}
-                second=new Reader(a);second.secondary=true;
-                boolean wide=r.getWidth()>r.getHeight();
+                second=new Reader(a);second.secondary=true;second.paged=study.spread;
+                boolean wide=study.spread || r.getWidth()>r.getHeight();
                 int w=wide?r.getWidth()/2-2:-1,h=wide?-1:r.getHeight()/2-2;
                 r.setLayoutParams(new FrameLayout.LayoutParams(w,h,Gravity.TOP|Gravity.LEFT));
                 a.stage.addView(second,1,new FrameLayout.LayoutParams(w,h,Gravity.BOTTOM|Gravity.RIGHT));
                 Reader pane=second;
-                a.ui.post(()->{if(second==pane && !a.isDestroyed()){pane.install(d);pane.go(page);}else d.close();});
+                a.ui.post(()->{if(second==pane && !a.isDestroyed()){study.updating=true;try{pane.install(d);pane.go(page);}finally{study.updating=false;}study.sync(r);}else d.close();});
             });}catch(Exception e){a.ui.post(()->a.toast("Cannot open second view"));}
         });
     }

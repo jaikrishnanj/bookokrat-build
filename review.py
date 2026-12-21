@@ -29,7 +29,7 @@ class Review:
         self.hash = ''
         self.last = None
         self.index = []
-        self.frames = []
+        self.frames = [];self.notes={}
         self.cache = {};self.source_hashes={}
 
     @contextmanager
@@ -112,12 +112,25 @@ class Review:
         return self.cache[src]
 
     def scan(self):
-        self.index=[]; self.frames=[]; seen=set()
+        self.index=[]; self.frames=[]; self.notes={}; self.frame_no=0; seen=set()
         def visit(src):
             if src in seen or len(seen)>=200: return
             seen.add(src)
             for n,line in enumerate(self.lines(src),1):
                 line=re.split(r'(?<!\\)%',line)[0]
+                for event in re.finditer(r'\\begin\s*\{frame\}|\\frame\s*\{|\\note(?:<[^>]+>)?(?:\[[^]]*\])?\s*\{',line):
+                    if not event[0].startswith('\\note'):
+                        self.frame_no+=1
+                        continue
+                    rest=line[event.end():]+'\n'+'\n'.join(re.split(r'(?<!\\)%',v)[0] for v in self.lines(src)[n:n+100])
+                    depth=1
+                    for pos,ch in enumerate(rest):
+                        if pos and rest[pos-1]=='\\':continue
+                        depth+=(ch=='{')-(ch=='}')
+                        if not depth:
+                            key=str(max(1,self.frame_no))
+                            self.notes[key]=(self.notes.get(key,'')+'\n'+rest[:pos].strip()).strip()[:8000]
+                            break
                 for m in re.finditer(r'\\(?:input|include)\s*\{([^{}]+)\}',line):
                     name=m[1]
                     try: visit(self.p.source(name if Path(name).suffix else name+'.tex'))
@@ -203,7 +216,7 @@ class Review:
                                     self.items[k]=item
                                     continue
                             item['digest']=self.hash
-                        if item.get("kind")=="Note" and not item.get("board") and not item.get("anchor"):
+                        if item.get("kind") in ("Note","Highlighter") and not item.get("board") and not item.get("anchor"):
                             self.anchor(item)
                         if self.experimental and not item.get('board') and item.get('kind') not in ('Board','Bookmark'):
                             old=self.items.get(k,{})
@@ -215,7 +228,7 @@ class Review:
                         leafanchor.measure(self,[span for args in pending for span in args[-1]])
                         for args in pending:leafanchor.bind(self,*args)
                     self.p.check(req['rev'])
-            result=dict(key=self.key,digest=self.hash,items=self.items,index=self.index,frames=self.frames,version=self.version)
+            result=dict(key=self.key,digest=self.hash,items=self.items,index=self.index,frames=self.frames,notes=self.notes,version=self.version)
             if self.experimental:
                 result['anchors']={k:a['text'][:48] for k,a in self.tracks.items()
                                    if k in self.items and not self.items[k].get('orphan')}
@@ -259,11 +272,12 @@ class Review:
         if not self.experimental or not self.pin:
             raise ValueError('Select a saved word in Neovim and run :LeafPin first')
         self.p.check(r['rev'])
-        key=r['id']
+        keys=list(dict.fromkeys(r.get('ids') or [r.get('id')]))
         with self.transaction():
-            item=self.items.get(key)
-            if not item or item.get('board') or item['kind'] in ('Board','Bookmark'):
-                raise ValueError('Select a saved PDF mark')
+            marks=[self.items.get(key) for key in keys]
+            if any(not j or j.get('board') or j['kind'] in ('Board','Bookmark') for j in marks):
+                raise ValueError('Select saved PDF marks')
+            if len({j['page'] for j in marks})!=1:raise ValueError('Group marks on one page')
             span=leafanchor.resolve(self,'',self.pin)
             if not span:raise ValueError('Selection changed. Compile and pin again.')
             self.measured.pop(span,None)
@@ -271,23 +285,64 @@ class Review:
             box=self.measured.get(span)
             if not box:raise ValueError('Cannot verify this selection. Try a single nearby word.')
             page,left,baseline,right=box
-            pts=item['pts'][:]
+            shifts=[]
             for axis,center in enumerate(((left+right)/2,baseline-4)):
-                coords=pts[axis::3]
-                delta=center-(min(coords)+max(coords))/2
-                pts[axis::3]=[v+delta for v in coords]
-            item.update(pts=pts,page=page,orphan=False,digest=self.hash,
-                        anchor=dict(file=self.pin['file'],line=span[1]+1))
-            leafanchor.bind(self,key,item,0,0,True,[span])
+                coords=[v for j in marks for v in j['pts'][axis::3]]
+                shifts.append(center-(min(coords)+max(coords))/2)
+            for key,item in zip(keys,marks):
+                pts=item['pts'][:]
+                for axis,delta in enumerate(shifts):
+                    pts[axis::3]=[v+delta for v in pts[axis::3]]
+                item.update(pts=pts,page=page,orphan=False,digest=self.hash,
+                            anchor=dict(file=self.pin['file'],line=span[1]+1))
+                leafanchor.bind(self,key,item,0,0,True,[span])
             self.p.check(r['rev'])
-        self.moves.pop(key,None)
+        for key in keys:self.moves.pop(key,None)
         self.pin=None
         return dict(page=page,y=baseline,text=self.tracks[key]['text'])
+
+    def excerpt(self,r):
+        """Offer source candidates for human confirmation, never reconstruct TeX from glyphs."""
+        self.p.check(r['rev'])
+        page=int(r['page'])
+        ends=[]
+        for x,y in r['points'][:2]:
+            hit=self.sync(self.p.root,'edit','-o',f'{page}:{max(0,float(x))}:{max(0,float(y))}:{self.p.pdf}')
+            src=self.p.source(hit['Input'])
+            if ends and src!=ends[0][0]:break
+            ends.append((src,int(hit['Line'])-1))
+        src,n=ends[0];lines=self.lines(src)
+        if not 0<=n<len(lines):raise ValueError('No matching source')
+        if lines!=src.read_text(errors='replace').splitlines():raise ValueError('Source changed. Compile and try again.')
+        lo,hi=sorted((n,ends[-1][1]))
+        sample='\n'.join(lines[lo:min(lo+150,hi+1)])
+        choices=[]
+        plain=r.get('text','').strip()
+        if plain and plain in sample:choices.append(plain)
+        begin=max(0,lo-80)
+        window='\n'.join(lines[begin:hi+81])
+        math=r'\\begin\{((?:equation|align|gather|multline|displaymath|eqnarray)\*?)\}.*?\\end\{\1\}|\\\[.*?\\\]|\\\(.*?\\\)|\$\$.*?\$\$|(?<!\\)\$[^$\n]+?(?<!\\)\$'
+        for m in re.finditer(math,window,re.S):
+            first=begin+window.count('\n',0,m.start())
+            last=first+m[0].count('\n')
+            if first<=hi and last>=lo:choices.append(m[0])
+        choices.append(sample)
+        self.p.check(r['rev'])
+        return dict(file=str(src.relative_to(self.p.root)),line=n+1,choices=list(dict.fromkeys(choices))[:32])
 
     def action(self,r):
         with self.p.lock:
             self.refresh()
             cmd=r['cmd']
+            if cmd=='excerpt':return self.excerpt(r)
+            if cmd=='chapters':
+                result=[]
+                for e in self.index:
+                    if e['kind'] not in ('chapter','section'):continue
+                    try:page,_,_=self.position(self.p.source(e['file']),e['line'])
+                    except (ValueError,OSError,KeyError):continue
+                    result.append(dict(page=page,title=e['title']))
+                return dict(entries=result)
             if cmd=='attach':return self.attach(r)
             if cmd=='diagnostics':return dict(entries=self.diagnostics())
             if cmd=='diagnostic':

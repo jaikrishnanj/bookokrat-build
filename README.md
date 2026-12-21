@@ -1,21 +1,33 @@
-# Leaf 1.5.0 · Android PDF preview for Neovim in Termux
+# Leaf 1.6 · Reading, writing and presenting mathematics
 
-## Leaf 1.5 on a tablet with Leaf 1.3.3
-
-Use the parallel APK and companion produced by `bash package.sh`. Keep your existing installation. The two apps have separate local storage. The same TeX project still uses the same review sidecar. Finish syncing and close the old viewer before working in the new one. The companion installer backs up changed plugin files. Restart Neovim after running it.
+Install the signed 1.6 APK over the parallel Leaf 1.5 application. The two use the same package ID and signing certificate. Keep the old 1.3.3 app if you still need its local files. With the companion archive in Downloads, run these commands in Termux and restart Neovim.
 
 ```sh
-tar -xzf ~/storage/downloads/Leaf-Termux-1.5.0.tar.gz -C ~
+tar -xzf ~/storage/downloads/Leaf-Termux-1.6.0.tar.gz -C ~
 bash ~/Leaf-Termux/install.sh
 ```
 
-The regular `build.sh` produces the original application ID for developers with their own signing key. Keep your signing key and password private and backed up for future updates.
+### How to use 1.6
+
+- **Select text.** Hold a word with your finger or the Hand tool and drag either blue handle. The selection bar offers Copy, LaTeX, Highlight, Bookmark and Pin. Ctrl+C copies a selection. Selection covers one page at a time in the main pane. Android 15 or later and an extractable text layer are required. A scan has no selectable text without OCR.
+- **Copy LaTeX.** In a paired project compiled with SyncTeX, choose the matching source snippet. If the formula has no selectable glyphs, hold it in Hand mode and choose Copy LaTeX here. SyncTeX maps positions to source lines. You may see several candidates, especially with macros or several formulas on one line.
+- **Pin a reference.** Hold an internal PDF link or pin a selection. Drag its title to move the card and scroll inside it. Tap another internal reference inside a card to stack a preview. Up to five can stay open. Use Go to follow or × to close. Pins close on reload. Passage bookmarks persist at page coordinates.
+- **Organise reading.** Recent documents shows thumbnails and reading progress. Star favourites to sort them first. Reading layout & sync offers continuous reading, single pages, a two-page spread and synced comparison against the last build or a saved reference. Swipe or use arrows in paged modes. To line up different chapters, unlink the panes, position each and link again. Sync follows the page offset and relative position.
+- **Review.** Filter annotations by colour, handwriting, unresolved notes, source section or unmatched status. Section filters use the starting pages of TeX headings. Highlighted lines attempt to bind to source and can jump back through Corrections. Select marks with the lasso or the Anchor group to TeX list. Select a word in Neovim and run `:LeafPin`, then attach. Marks must be on one page and retain their relative positions. Inline formulas and wide underlines are now candidates for automatic matching.
+- **Export editable PDF.** Saves a new PDF with original content and standard Ink, Text and Highlight annotations. Freehand highlights use translucent Ink. Original documents remain unchanged. Leaf keeps working edits in its review store. Reopening the exported copy in Leaf does not import those PDF annotations into the stroke editor. Use a compatible PDF editor to modify them. Only unresolved, matched PDF-page ink is exported, at its own page. Use the flattened export for scratch sheets, expanded margins and Beamer overlay duplication. Protected and signed files are excluded from editable export.
+- **Present.** Use Spotlight or Progressive reveal, drag to reposition and use Back to dismiss. Presenter view shows literal Beamer `\note{...}` content by frame alongside the slide preview. Overlays share a frame's notes. Macro-generated frames can misalign. Keep notes private by using a separate presenter display. Mirroring shows the entire tablet.
+- **Offline voice.** During presentation choose Start offline voice and allow microphone access. Say “next slide”, “previous slide” or “stop listening”. Requires Android 12+ with an available on-device English recogniser and language model. No online fallback. Voice stops when the app leaves the foreground or presentation ends.
+- **Floating tools.** Choose Customise floating tools, pick actions and press Show. Drag the grip, swipe across the buttons or close with ×.
+
+### Build
+
+`bash package.sh` builds the update variant and companion. Keep the keystore in out/ private and reuse it for updates. The build downloads PdfBox-Android 2.0.27.0 from Maven Central, verifies its pinned SHA-256 and bundles its assets and Apache 2.0 licence. Use `python tests/research.py` for the new source and anchoring tests. Other project tests remain in tests/.
 
 ### Reading and revision
 
 - Tap a PDF reference to follow it, hold it to preview, and use Back to return. Web links ask before opening. In Hand mode, hold text to select from the page or use **Select & copy page text**. Copy without a selection copies the page. These features and passage matching use Android 15 or later and require the corresponding links or text in the PDF.
 - After recompilation Leaf looks for text near 40% of the viewport, searching nearby pages first. Unextractable text and ambiguous matches on a page keep the ordinary page and coordinate fallback. Repeated text across pages can still give a wrong match. Forward search takes priority.
-- Open several PDFs through **Open local PDF** or **Saved documents**. Tap a tab to switch. Hold an inactive tab to close it. Tabs last for this session. Reopen a saved file if its Neovim session has ended.
+- Open several PDFs through **Open local PDF** or **Recent documents**. Tap a tab to switch. Hold an inactive tab to close it. Tabs last for this session. Reopen a saved file if its Neovim session has ended.
 - **Compilation diagnostics** reads up to 200 messages from the first 4 MiB of the PDF's sibling log. Tap an entry with a source line to jump. Use `-file-line-error` for better file attribution.
 - **Recover annotations** merges missing marks from a local snapshot. Existing marks are retained. Marks from earlier builds may need manual placement. Undo reverses the merge.
 
@@ -39,7 +51,7 @@ Install the signed Leaf.apk on Android 9 or newer. Run the following in Termux L
 ```sh
 pkg install python
 termux-setup-storage
-tar -xzf ~/storage/downloads/Leaf-Termux.tar.gz -C ~
+tar -xzf ~/storage/downloads/Leaf-Termux-1.6.0.tar.gz -C ~
 bash ~/Leaf-Termux/install.sh
 cd ~/Leaf-Termux/demo
 nvim main.tex
