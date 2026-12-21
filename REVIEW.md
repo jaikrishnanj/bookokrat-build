@@ -1,6 +1,6 @@
-# Leaf companion 1.3 | Proofreading and presenting
+# Leaf companion 1.5 | Proofreading and presenting
 
-Use the existing Leaf 1.1 APK. Update the Termux companion and restart Neovim. Export any marks you want to keep before updating or recompiling.
+Use the matching APK and companion. Update the Termux companion and restart Neovim. Export any marks you want to keep before updating or recompiling.
 
 ## First five minutes
 

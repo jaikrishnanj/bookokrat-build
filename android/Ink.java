@@ -25,7 +25,7 @@ final class Ink {
     boolean moving;
     long blockUntil;
     // Laser paths are transient and never enter the project or undo stack.
-    static final long FADE=2100;
+    int fade=2100,hold,laserColor=0xffef1640;float laserWidth=1;
     static final class Trail {
         final Path path=new Path();
         final int page;
@@ -46,7 +46,7 @@ final class Ink {
         pen.setStrokeJoin(Paint.Join.ROUND);pen.setStrokeCap(Paint.Cap.ROUND);
         float unit=a.getResources().getDisplayMetrics().density/r.factor(t.page-1);
         for(int i=0;i<widths.length;i++){
-            pen.setStrokeWidth(widths[i]*unit);pen.setColor(glow[i]);
+            pen.setStrokeWidth(widths[i]*unit*laserWidth);pen.setColor(i==widths.length-1?Color.WHITE:laserColor);
             pen.setAlpha(Math.round(Color.alpha(glow[i])*opacity));
             if(t.moved)c.drawPath(t.path,pen);else c.drawPoint(t.x,t.y,pen);
         }
@@ -184,7 +184,7 @@ final class Ink {
         if(!hidden)for(JSONObject j:temp)if(visible(j,p,sheet))drawStroke(c,j,pen,r.nightPaper && !r.canvasMode());
         long now=SystemClock.uptimeMillis();
         for(Iterator<Trail> it=trails.iterator();it.hasNext();){
-            Trail t=it.next();float remain=1-(now-t.lift)/(float)FADE;
+            Trail t=it.next();float remain=1-Math.max(0,now-t.lift-hold)/(float)Math.max(1,fade);
             if(remain<=0){it.remove();continue;}
             if(t.page==p && t.sheet.equals(sheet)){
                 shine(c,t,remain*remain*(3-2*remain));r.postInvalidateOnAnimation();
@@ -296,8 +296,9 @@ final class Ink {
             r.fling.forceFinished(true);
             page=r.pageAt(e.getY(i))+1;
             pointer=e.getPointerId(i);snapped=false;beam=null;moving=false;
-            active=t==4 || (e.getButtonState()&MotionEvent.BUTTON_STYLUS_PRIMARY)!=0?"Eraser":tool;
-            if((e.getButtonState()&MotionEvent.BUTTON_STYLUS_SECONDARY)!=0)active="Laser";
+            active=t==4?"Eraser":tool;
+            if((e.getButtonState()&MotionEvent.BUTTON_STYLUS_PRIMARY)!=0)active=a.desk.prefs.getString("button5","Eraser");
+            if((e.getButtonState()&MotionEvent.BUTTON_STYLUS_SECONDARY)!=0)active=a.desk.prefs.getString("button6","Laser");
             pts=new JSONArray();
             live=obj("kind",active,"page",page,"color",active.equals("Highlighter") && color==0xff1756bb?0xffffcc00:color,
                 "size",size*(active.equals("Highlighter")?7:1),"pts",pts,"board",board,"overlay",r.slides,"digest",a.store.digest());
@@ -372,6 +373,7 @@ final class Ink {
         int p=r.currentPage();float x=r.board().isEmpty()?r.doc.w[p-1]/2f:400;
         float y=r.board().isEmpty()?(r.dy+r.getHeight()*.40f-r.pageY(p-1))/r.scales[p-1]:525;
         if(r.slides && r.board().isEmpty())y=r.doc.h[p-1]/2f;
+        if(!board.isEmpty()){x=r.viewport()[0];y=r.viewport()[1];}
         RectF rect=null;
         for(JSONObject j:clipboard){RectF b=bounds(j.optJSONArray("pts"));if(rect==null)rect=b;else rect.union(b);}
         JSONObject old=all();remember();selected.clear();

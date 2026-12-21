@@ -1,4 +1,35 @@
-# Leaf 1.1 · Android PDF preview for Neovim in Termux
+# Leaf 1.5.0 · Android PDF preview for Neovim in Termux
+
+## Leaf 1.5 on a tablet with Leaf 1.3.3
+
+Use the parallel APK and companion produced by `bash package.sh`. Keep your existing installation. The two apps have separate local storage. The same TeX project still uses the same review sidecar. Finish syncing and close the old viewer before working in the new one. The companion installer backs up changed plugin files. Restart Neovim after running it.
+
+```sh
+tar -xzf ~/storage/downloads/Leaf-Termux-1.5.0.tar.gz -C ~
+bash ~/Leaf-Termux/install.sh
+```
+
+The regular `build.sh` produces the original application ID for developers with their own signing key. Keep your signing key and password private and backed up for future updates.
+
+### Reading and revision
+
+- Tap a PDF reference to follow it, hold it to preview, and use Back to return. Web links ask before opening. In Hand mode, hold text to select from the page or use **Select & copy page text**. Copy without a selection copies the page. These features and passage matching use Android 15 or later and require the corresponding links or text in the PDF.
+- After recompilation Leaf looks for text near 40% of the viewport, searching nearby pages first. Unextractable text and ambiguous matches on a page keep the ordinary page and coordinate fallback. Repeated text across pages can still give a wrong match. Forward search takes priority.
+- Open several PDFs through **Open local PDF** or **Saved documents**. Tap a tab to switch. Hold an inactive tab to close it. Tabs last for this session. Reopen a saved file if its Neovim session has ended.
+- **Compilation diagnostics** reads up to 200 messages from the first 4 MiB of the PDF's sibling log. Tap an entry with a source line to jump. Use `-file-line-error` for better file attribution.
+- **Recover annotations** merges missing marks from a local snapshot. Existing marks are retained. Marks from earlier builds may need manual placement. Undo reverses the merge.
+
+### Manual anchoring
+
+1. Save and compile. In Neovim visually select a single word or short formula on one line and run `:LeafPin`. Do not draw another stroke before attaching.
+2. In Leaf open **Corrections & unmatched ink**, select the mark, check its preview and choose **Anchor to TeX**. Confirm with **Attach**.
+3. Leaf centres the mark on the verified selection. If verification fails, the previous mark is preserved. Try a shorter word. **More actions → Move to next tap** places ink freely and retries automatic matching. Free placement by itself does not guarantee a persistent anchor.
+
+### Presenting and writing
+
+- In presentation mode **U** locks or unlocks touch. A stylus can access the tools and unlock. **F** freezes or resumes the audience image in Presenter view with a separate display. Ordinary screen mirroring cannot freeze independently.
+- **Writing tools & settings** includes laser colour, width, hold and fade, gesture and button mappings, and keyboard shortcuts. Draw a line, rectangle or circle and pause before lifting the pen to straighten it.
+- Drag scratch paper with a finger and pinch to zoom. **Centre scratchboard** resets the view. Back returns to the PDF. Export scales each scratch page to include off-page ink. Use stylus-only drawing to keep finger gestures available.
 
 LeafAnchor is enabled by default. See ANCHOR.md for matching and recovery. Use :LeafAnchor off for the old clear-on-recompile mode.
 

@@ -226,10 +226,75 @@ class Review:
         if not a or item.get('orphan'):raise ValueError('Unmatched note; reattach in Leaf')
         src=self.p.source(a['file'])
         self.emit(event='edit',path=str(src),line=a['line'])
+    def diagnostics(self):
+        log=self.p.pdf.with_suffix('.log')
+        if not log.is_file() or log.is_symlink() or not log.resolve().is_relative_to(self.p.root):
+            return []
+        with log.open('rb') as f:
+            lines=f.read(4*1024*1024).decode('utf8','replace').splitlines()
+        stack=[];result=[]
+        for i,line in enumerate(lines):
+            for token in re.finditer(r'\((?:"([^"]+)"|([^()\s]+))?|\)',line):
+                if token[0]==')':
+                    if stack:stack.pop()
+                else:stack.append(token[1] or token[2] or '')
+            source=next((s for s in reversed(stack) if s.endswith(('.tex','.ltx','.tikz'))),str(self.master))
+            match=re.match(r'(.+?\.(?:tex|ltx|sty|cls|tikz)):(\d+):\s*(.*)',line)
+            if match:source,num,msg=match.groups()
+            elif line.startswith('!'):
+                msg=line[1:].strip()
+                num=next((m[1] for t in lines[i+1:i+16] if (m:=re.match(r'l\.(\d+)',t))),0)
+            elif 'Warning:' in line or line.startswith(('Overfull','Underfull')):
+                msg=line.strip()
+                m=re.search(r'(?:lines?|input line) (\d+)',msg)
+                num=m[1] if m else 0
+            else:continue
+            try:path=str(self.p.source(source).relative_to(self.p.root))
+            except (ValueError,OSError):path='';num=0
+            result.append(dict(file=path,line=int(num),text=msg[:450]))
+            if len(result)>=200:break
+        return result
+
+    def attach(self,r):
+        if not self.experimental or not self.pin:
+            raise ValueError('Select a saved word in Neovim and run :LeafPin first')
+        self.p.check(r['rev'])
+        key=r['id']
+        with self.transaction():
+            item=self.items.get(key)
+            if not item or item.get('board') or item['kind'] in ('Board','Bookmark'):
+                raise ValueError('Select a saved PDF mark')
+            span=leafanchor.resolve(self,'',self.pin)
+            if not span:raise ValueError('Selection changed. Compile and pin again.')
+            self.measured.pop(span,None)
+            leafanchor.measure(self,[span])
+            box=self.measured.get(span)
+            if not box:raise ValueError('Cannot verify this selection. Try a single nearby word.')
+            page,left,baseline,right=box
+            pts=item['pts'][:]
+            for axis,center in enumerate(((left+right)/2,baseline-4)):
+                coords=pts[axis::3]
+                delta=center-(min(coords)+max(coords))/2
+                pts[axis::3]=[v+delta for v in coords]
+            item.update(pts=pts,page=page,orphan=False,digest=self.hash,
+                        anchor=dict(file=self.pin['file'],line=span[1]+1))
+            leafanchor.bind(self,key,item,0,0,True,[span])
+            self.p.check(r['rev'])
+        self.moves.pop(key,None)
+        self.pin=None
+        return dict(page=page,y=baseline,text=self.tracks[key]['text'])
+
     def action(self,r):
         with self.p.lock:
             self.refresh()
             cmd=r['cmd']
+            if cmd=='attach':return self.attach(r)
+            if cmd=='diagnostics':return dict(entries=self.diagnostics())
+            if cmd=='diagnostic':
+                entry=self.diagnostics()[int(r['index'])]
+                if entry!=r['entry'] or not entry['line']:raise ValueError('Log changed or line unavailable')
+                self.emit(event='edit',path=str(self.p.source(entry['file'])),line=entry['line'])
+                return dict(ok=True)
             if cmd=='position':
                 e=self.index[int(r['index'])]
                 page,x,y=self.position(self.p.source(e['file']),e['line'])

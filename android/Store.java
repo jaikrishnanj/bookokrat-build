@@ -48,6 +48,9 @@ final class Store {
                 JSONObject before=old.getJSONObject("book").getJSONObject("items");
                 JSONObject after=new JSONObject(new String(bytes,StandardCharsets.UTF_8)).getJSONObject("book").getJSONObject("items");
                 if(before.length()>0 && !before.toString().equals(after.toString())){
+                    if(after.length()<before.length() || !old.getJSONObject("book").optString("digest").equals(
+                        new JSONObject(new String(bytes,StandardCharsets.UTF_8)).getJSONObject("book").optString("digest")))
+                        write(new File(f+".checkpoint"),old.toString().getBytes(StandardCharsets.UTF_8));
                     if(recent.exists() && System.currentTimeMillis()-older.lastModified()>300000)
                         write(older,new AtomicFile(recent).readFully());
                     write(recent,old.toString().getBytes(StandardCharsets.UTF_8));
@@ -119,7 +122,7 @@ final class Store {
     }
     void offline(String k){
         if(k==null || k.isEmpty())return;
-        a.paper.savePosition();a.pair="";remote="";a.rev="";a.seen="";a.ui.removeCallbacks(a.tick);
+        a.store.flush();a.desk.work.jumps.put(key,a.seen);a.paper.savePosition();a.pair="";remote="";a.rev="";a.seen="";a.ui.removeCallbacks(a.tick);
         disk.execute(()->{
             try{
                 JSONObject local=read(path(k,".json"));JSONObject data=local.getJSONObject("book");
@@ -134,7 +137,7 @@ final class Store {
         });
     }
     void standalone(android.net.Uri uri){
-        a.paper.savePosition();a.pair="";remote="";a.rev="";a.seen="";a.ui.removeCallbacks(a.tick);
+        a.store.flush();a.desk.work.jumps.put(key,a.seen);a.paper.savePosition();a.pair="";remote="";a.rev="";a.seen="";a.ui.removeCallbacks(a.tick);
         disk.execute(()->{
             try{
                 java.security.MessageDigest md=java.security.MessageDigest.getInstance("SHA-256");

@@ -32,6 +32,7 @@ final class Shape {
             return out;
         }
         if(circle<.23){
+            if(Math.abs(w-h)<.12f*Math.max(w,h))w=h=(w+h)/2;
             for(int i=0;i<=64;i++){double t=i*Math.PI/32;add(out,cx+(float)Math.cos(t)*w/2,cy+(float)Math.sin(t)*h/2,1);}return out;
         }
         return null;

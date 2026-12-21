@@ -161,7 +161,7 @@ if __name__ == '__main__':
                     u=len(line.encode()[:r['endcol']].decode())
                     if not line[x:u] or review.lines(src)[r['row']]!=line:raise ValueError('Compile the saved selection first')
                     review.pin=leafanchor.describe(review,(src,r['row'],x,u))
-                    emit(event='info',message='Pinned for the next stroke: '+line[x:u])
+                    emit(event='info',message='Pinned for the next stroke or Attach: '+line[x:u])
             elif r['cmd'] == 'stop': break
             else: review.action(r)
         except Exception as e: emit(event='error',message=str(e))

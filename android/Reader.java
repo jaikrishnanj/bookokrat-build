@@ -133,12 +133,25 @@ final class Reader extends View {
     String board(){return secondary?"":ink.board;}
     boolean canvasMode(){return slides || !board().isEmpty();}
     int pageAt(float y){return canvasMode()?slide:index(dy+y);}
+    // Document points at the centre of each scratch viewport, independent of rotation.
+    final HashMap<String,float[]> views=new HashMap<>();
+    float[] viewport(){return views.computeIfAbsent(board(),id->new float[]{400,525,1});}
+    void home(){
+        views.remove(board());invalidate();
+    }
+    void pan(float x,float y){
+        float[] v=viewport();float s=factor(slide);
+        v[0]=Math.max(-990000,Math.min(990000,v[0]+x/s));
+        v[1]=Math.max(-990000,Math.min(990000,v[1]+y/s));
+        invalidate();
+    }
     float factor(int i){
         if(!canvasMode())return scales[i];
+        if(!board().isEmpty())return Math.max(.001f,Math.min(getWidth()/800f,getHeight()/1050f)*viewport()[2]);
         return Math.min(getWidth()/(board().isEmpty()?(float)doc.w[i]:800f),getHeight()/(board().isEmpty()?(float)doc.h[i]:1050f));
     }
-    float originX(int i){return canvasMode()?(getWidth()-factor(i)*(board().isEmpty()?doc.w[i]:800))/2:left(i);}
-    float originY(int i){return canvasMode()?(getHeight()-factor(i)*(board().isEmpty()?doc.h[i]:1050))/2:pageY(i)-dy;}
+    float originX(int i){if(!board().isEmpty())return getWidth()/2f-factor(i)*viewport()[0];return canvasMode()?(getWidth()-factor(i)*(board().isEmpty()?doc.w[i]:800))/2:left(i);}
+    float originY(int i){if(!board().isEmpty())return getHeight()/2f-factor(i)*viewport()[1];return canvasMode()?(getHeight()-factor(i)*(board().isEmpty()?doc.h[i]:1050))/2:pageY(i)-dy;}
     void go(int p){
         if(doc==null)return;
         fling.forceFinished(true);slide=Math.max(0,Math.min(doc.n-1,p-1));blank=0;
@@ -182,6 +195,14 @@ final class Reader extends View {
         setBackgroundColor((a.dark()?0xff0c100f:0xffe6e9e6));
         pinch=new ScaleGestureDetector(a,new ScaleGestureDetector.SimpleOnScaleGestureListener(){
             public boolean onScale(ScaleGestureDetector d){
+                if(!board().isEmpty()){
+                    float old=factor(slide);float[] v=viewport();
+                    v[2]=Math.max(.18f,Math.min(8,v[2]*d.getScaleFactor()));
+                    float diff=1/old-1/factor(slide);
+                    v[0]+=(d.getFocusX()-getWidth()/2f)*diff;
+                    v[1]+=(d.getFocusY()-getHeight()/2f)*diff;
+                    invalidate();return true;
+                }
                 scale(zoom*d.getScaleFactor(),d.getFocusX(),d.getFocusY());return true;
             }
         });
@@ -189,6 +210,7 @@ final class Reader extends View {
         touch=new GestureDetector(a,new GestureDetector.SimpleOnGestureListener(){
             float distance;public boolean onDown(MotionEvent e){distance=0;return true;}
             public boolean onScroll(MotionEvent e,MotionEvent b,float x,float y){
+                if(!board().isEmpty()){if(!multi)pan(x,y);return true;}
                 if(!multi){
                     if(!secondary && !canvasMode()){
                         distance=distance*y<0?y:distance+y;
@@ -197,24 +219,25 @@ final class Reader extends View {
                     dx+=x;dy+=y;clamp();invalidate();}return true;
             }
             public boolean onFling(MotionEvent e,MotionEvent b,float x,float y){
-                if(!multi && doc!=null){
+                if(!multi && doc!=null && board().isEmpty()){
                     fling.fling((int)dx,(int)dy,(int)-x,(int)-y,-(int)maxX(),(int)maxX(),0,(int)maxY());
                     postInvalidateOnAnimation();
                 }return true;
             }
             public void onLongPress(MotionEvent e){
-                if(e.getToolType(0)!=MotionEvent.TOOL_TYPE_STYLUS || !ink.tool.equals("Hand"))return;
+                if(!ink.chosen.isEmpty())return;
                 if(doc!=null && !secondary && !canvasMode() && !multi){
-                    int i=pageAt(e.getY());app.desk.near(i+1,(e.getX()-left(i))/scales[i],(e.getY()-pageY(i)+dy)/scales[i]);
+                    int i=pageAt(e.getY());float px=(e.getX()-left(i))/scales[i],py=(e.getY()-pageY(i)+dy)/scales[i];
+                    previousTap=0;PdfTools.inspect(app.desk,i,px,py,true);
                 }
             }
             public boolean onSingleTapUp(MotionEvent e){
-                if(multi)return true;
+                if(multi || !board().isEmpty())return true;
                 long now=e.getEventTime();
                 float x=e.getX(),y=e.getY();
                 if(previousTap!=0 && now-previousTap<=450 && Math.hypot(x-tapX,y-tapY)<=app.dp(32)){
                     previousTap=0;
-                    if(!secondary && !app.pair.isEmpty())hit(e);
+                    if(!secondary && !app.desk.work.gesture(0) && !app.pair.isEmpty())hit(e);
                 }else{previousTap=now;tapX=x;tapY=y;
                     if(!secondary){
                         if(app.bar.getVisibility()!=VISIBLE){app.desk.readingBar(true);return true;}
@@ -268,7 +291,7 @@ final class Reader extends View {
         float point=doc==null?0:upper[i]+(dy-top[i])/scales[i];
         boolean fresh=doc==null;
         float xOffset=fresh?0:dx/scales[i];
-        if(fresh){zoom=1;dx=0;slide=0;margin=false;}
+        if(fresh){views.clear();zoom=1;dx=0;slide=0;margin=false;}
         clear();doc=d;
         if(d.preview!=null){cache.put(d.previewPage,d.preview);d.preview=null;}
         slide=Math.min(slide,d.n-1);layoutPages();i=Math.min(i,d.n-1);
@@ -333,11 +356,18 @@ final class Reader extends View {
             return true;
         }
         if(rejectedTouch)return true;
+        if(!board().isEmpty() && blank==0){
+            if(action==MotionEvent.ACTION_DOWN)multi=false;
+            if(e.getPointerCount()>1)multi=true;
+            pinch.onTouchEvent(e);touch.onTouchEvent(e);return true;
+        }
         if(canvasMode()){
             if(e.getActionMasked()==0){downX=e.getX();downY=e.getY();}
             if(e.getActionMasked()==1){
                 if(blank!=0){blank=0;invalidate();}
-                else if(Math.abs(downX-e.getX())>app.dp(36))advance(downX>e.getX()?1:-1);
+                else if(Math.abs(downX-e.getX())>app.dp(36)){
+                    boolean next=downX>e.getX();if(!app.desk.work.gesture(next?3:4))advance(next?1:-1);
+                }
                 else if(slides)advance(e.getX()<getWidth()*.32f?-1:1);
                 else if(!board().isEmpty()){ink.board="";invalidate();}
             }return true;
@@ -355,6 +385,10 @@ final class Reader extends View {
         return true;
     }
     public boolean onGenericMotionEvent(MotionEvent e){
+        if(!secondary && doc!=null && e.getActionMasked()==MotionEvent.ACTION_BUTTON_PRESS){
+            if(e.getActionButton()==MotionEvent.BUTTON_SECONDARY && app.desk.work.gesture(1))return true;
+            if(e.getActionButton()==MotionEvent.BUTTON_TERTIARY && app.desk.work.gesture(2))return true;
+        }
         if(doc!=null && e.getActionMasked()==MotionEvent.ACTION_SCROLL){
             float v=e.getAxisValue(MotionEvent.AXIS_VSCROLL);
             if(canvasMode()){advance(v>0?-1:1);return true;}
@@ -413,6 +447,7 @@ final class Reader extends View {
             int i=slide;float x=originX(i),y=originY(i),s=factor(i);
             boolean sheet=!board().isEmpty();
             RectF area=new RectF(x,y,x+s*(sheet?800:doc.w[i]),y+s*(sheet?1050:doc.h[i]));
+            if(sheet)area.set(0,0,getWidth(),getHeight());
             paint.setColor(Color.WHITE);c.drawRect(area,paint);
             if(!sheet){
                 Bitmap b=cache.get(i);int px=Math.max(1,Math.min((int)Math.sqrt(5000000d*doc.w[i]/doc.h[i]),(int)area.width()));

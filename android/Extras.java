@@ -51,12 +51,15 @@ final class Extras {
     static void drawPaper(Canvas c,String style){
         if(style.equals("Blank") || style.isEmpty())return;
         Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);p.setColor(0xffd6ded9);p.setStrokeWidth(.75f);
+        Rect area=c.getClipBounds();
+        int step=style.equals("Dotted")?26:28;
+        int x0=Math.floorDiv(area.left,step)*step,y0=Math.floorDiv(area.top,step)*step;
         if(style.equals("Dotted")){
             p.setColor(0xffbacac2);
-            for(int y=24;y<1050;y+=26)for(int x=24;x<800;x+=26)c.drawCircle(x,y,1.15f,p);
+            for(int y=y0;y<=area.bottom;y+=step)for(int x=x0;x<=area.right;x+=step)c.drawCircle(x,y,1.15f,p);
         }else{
-            for(int y=28;y<1050;y+=28)c.drawLine(0,y,800,y,p);
-            if(style.equals("Squared"))for(int x=28;x<800;x+=28)c.drawLine(x,0,x,1050,p);
+            for(int y=y0;y<=area.bottom;y+=step)c.drawLine(area.left,y,area.right,y,p);
+            if(style.equals("Squared"))for(int x=x0;x<=area.right;x+=step)c.drawLine(x,area.top,x,area.bottom,p);
         }
     }
     void paper(Canvas c,String id){JSONObject j=ink.items.get(id);drawPaper(c,j==null?"Blank":j.optString("paper","Blank"));}
@@ -324,11 +327,16 @@ final class Extras {
             projection=new Presentation(a,displays[0]);projectionCanvas=new View(projection.getContext()){
                 final Paint paint=new Paint(Paint.FILTER_BITMAP_FLAG);
                 protected void onDraw(Canvas c){
+                    if(frozen!=null){c.drawBitmap(frozen,null,new Rect(0,0,getWidth(),getHeight()),paint);return;}
                     c.drawColor(r.blank==2?Color.WHITE:Color.BLACK);if(r.blank!=0||r.doc==null)return;
-                    int i=r.slide;boolean sheet=!r.board().isEmpty();float w=sheet?800:r.doc.w[i],h=sheet?1050:r.doc.h[i];
+                    int i=r.slide;boolean sheet=!r.board().isEmpty();float w=sheet?Math.max(1,r.getWidth()):r.doc.w[i],h=sheet?Math.max(1,r.getHeight()):r.doc.h[i];
                     float s=Math.min(getWidth()/w,getHeight()/h);float x=(getWidth()-w*s)/2,y=(getHeight()-h*s)/2;
                     c.save();c.translate(x,y);c.scale(s,s);c.clipRect(0,0,w,h);c.drawColor(Color.WHITE);
-                    if(sheet)paper(c,r.board());else{
+                    if(sheet){
+                        float[] pos=r.viewport();
+                        float zoom=r.factor(i)*Math.min(w/Math.max(1,r.getWidth()),h/Math.max(1,r.getHeight()));
+                        c.translate(w/2,h/2);c.scale(zoom,zoom);c.translate(-pos[0],-pos[1]);paper(c,r.board());
+                    }else{
                         Bitmap b=r.cache.get(i);if(b!=null)c.drawBitmap(b,null,new RectF(0,0,w,h),paint);
                     }
                     ink.draw(c,i+1,r.board());c.restore();
@@ -338,7 +346,20 @@ final class Extras {
         else a.toast("No separate display · rehearsal view");
         previewPage=-1;renderUpdate();
     }
+    Bitmap frozen;
+    void freeze(){
+        View v=projectionCanvas;
+        if(v==null || !v.isShown() || v.getWidth()<1 || v.getHeight()<1){a.toast("Connect a separate display in Presenter view");return;}
+        if(frozen!=null){frozen=null;v.invalidate();a.toast("Audience display live");return;}
+        if(r.board().isEmpty() && r.blank==0 && r.cache.get(r.slide)==null){a.toast("Wait for slide to render");return;}
+        try{
+            float s=Math.min(1,(float)Math.sqrt(4000000d/v.getWidth()/v.getHeight()));
+            Bitmap b=Bitmap.createBitmap(Math.max(1,(int)(v.getWidth()*s)),Math.max(1,(int)(v.getHeight()*s)),Bitmap.Config.ARGB_8888);
+            Canvas c=new Canvas(b);c.scale(s,s);v.draw(c);frozen=b;v.invalidate();a.toast("Audience display frozen · F to resume");
+        }catch(OutOfMemoryError error){a.toast("Insufficient memory to freeze");}
+    }
     void closeProjection(){
+        frozen=null;
         if(projection!=null){projection.dismiss();projection=null;projectionCanvas=null;}
         if(presenter!=null){a.stage.removeView(presenter);presenter=null;nextImage=null;r.setLayoutParams(new FrameLayout.LayoutParams(-1,-1));}
         previewPage=-1;previewDoc=null;
@@ -358,9 +379,9 @@ final class Extras {
             }catch(Exception ignored){}
         });
     }
-    final String[] actionNames={"Find text","Next match","Previous match","Back in history","Forward in history","Toggle annotations","Add bookmark","Thumbnails","Copy selection","Paste selection","Presentation","Undo","Redo","Pen","Laser"};
+    final String[] actionNames={"Find text","Next match","Previous match","Back in history","Forward in history","Toggle annotations","Add bookmark","Thumbnails","Copy selection","Paste selection","Presentation","Undo","Redo","Pen","Laser","Lock touch","Freeze display","Diagnostics","Recover annotations"};
     final int C=KeyEvent.META_CTRL_ON,S=KeyEvent.META_SHIFT_ON,A=KeyEvent.META_ALT_ON;
-    final int[] defaults={code(KeyEvent.KEYCODE_F,C),code(KeyEvent.KEYCODE_G,C),code(KeyEvent.KEYCODE_G,C|S),code(KeyEvent.KEYCODE_DPAD_LEFT,A),code(KeyEvent.KEYCODE_DPAD_RIGHT,A),code(KeyEvent.KEYCODE_H,C),code(KeyEvent.KEYCODE_D,C),code(KeyEvent.KEYCODE_T,C),code(KeyEvent.KEYCODE_C,C),code(KeyEvent.KEYCODE_V,C),code(KeyEvent.KEYCODE_F5,0),code(KeyEvent.KEYCODE_Z,C),code(KeyEvent.KEYCODE_Z,C|S),code(KeyEvent.KEYCODE_P,C),code(KeyEvent.KEYCODE_L,C)};
+    final int[] defaults={code(KeyEvent.KEYCODE_F,C),code(KeyEvent.KEYCODE_G,C),code(KeyEvent.KEYCODE_G,C|S),code(KeyEvent.KEYCODE_DPAD_LEFT,A),code(KeyEvent.KEYCODE_DPAD_RIGHT,A),code(KeyEvent.KEYCODE_H,C),code(KeyEvent.KEYCODE_D,C),code(KeyEvent.KEYCODE_T,C),code(KeyEvent.KEYCODE_C,C),code(KeyEvent.KEYCODE_V,C),code(KeyEvent.KEYCODE_F5,0),code(KeyEvent.KEYCODE_Z,C),code(KeyEvent.KEYCODE_Z,C|S),code(KeyEvent.KEYCODE_P,C),code(KeyEvent.KEYCODE_L,C),-1,-1,-1,-1};
     static int code(int k,int mods){return k*65536+mods;}
     int binding(int i){return prefs.getInt("key"+i,defaults[i]);}
     String name(int code){if(code<0)return "Unbound";int m=code&65535;return ((m&C)!=0?"Ctrl+":"")+((m&S)!=0?"Shift+":"")+((m&A)!=0?"Alt+":"")+KeyEvent.keyCodeToString(code>>>16).replace("KEYCODE_","");}
@@ -389,7 +410,9 @@ final class Extras {
             case 3:r.history(true);break;case 4:r.history(false);break;case 5:visibility();break;
             case 6:bookmark();break;case 7:thumbnails();break;case 8:ink.copySelection();break;case 9:ink.paste();break;
             case 10:desk.present();break;case 11:ink.history(true);break;case 12:ink.history(false);break;
-            case 13:desk.select("Pen");break;case 14:desk.select("Laser");break;default:return false;
+            case 13:desk.select("Pen");break;case 14:desk.select("Laser");break;
+            case 15:desk.work.lock();break;case 16:freeze();break;
+            case 17:desk.work.diagnostics();break;case 18:desk.work.recover();break;default:return false;
         }return true;
     }
 }

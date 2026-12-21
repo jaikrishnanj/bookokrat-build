@@ -29,6 +29,32 @@ public class Main extends Activity {
             .setNegativeButton("Cancel",null).show();
     }
     public void onBackPressed(){if(!desk.back())super.onBackPressed();}
+    public boolean dispatchTouchEvent(MotionEvent e){
+        if(desk!=null && paper.slides && desk.work.locked){
+            int pointer=-1;
+            for(int i=0;i<e.getPointerCount();i++){
+                int tool=e.getToolType(i);
+                if(tool==MotionEvent.TOOL_TYPE_MOUSE)return super.dispatchTouchEvent(e);
+                if(tool==MotionEvent.TOOL_TYPE_STYLUS || tool==MotionEvent.TOOL_TYPE_ERASER){pointer=i;break;}
+            }
+            if(pointer<0)return true;
+            if(e.getPointerCount()>1){
+                int action=e.getActionMasked();
+                if(action==MotionEvent.ACTION_POINTER_DOWN || action==MotionEvent.ACTION_POINTER_UP){
+                    if(pointer!=e.getActionIndex())return true;
+                    action=action==MotionEvent.ACTION_POINTER_DOWN?MotionEvent.ACTION_DOWN:MotionEvent.ACTION_UP;
+                }
+                MotionEvent.PointerProperties prop=new MotionEvent.PointerProperties();
+                MotionEvent.PointerCoords coords=new MotionEvent.PointerCoords();
+                e.getPointerProperties(pointer,prop);e.getPointerCoords(pointer,coords);
+                MotionEvent pen=MotionEvent.obtain(e.getDownTime(),e.getEventTime(),action,1,
+                    new MotionEvent.PointerProperties[]{prop},new MotionEvent.PointerCoords[]{coords},e.getMetaState(),
+                    e.getButtonState(),e.getXPrecision(),e.getYPrecision(),e.getDeviceId(),e.getEdgeFlags(),e.getSource(),e.getFlags());
+                try{return super.dispatchTouchEvent(pen);}finally{pen.recycle();}
+            }
+        }
+        return super.dispatchTouchEvent(e);
+    }
     public boolean dispatchKeyEvent(KeyEvent e){
         if(desk!=null && e.getAction()==KeyEvent.ACTION_DOWN
                 && desk.key(e.getKeyCode(),e))return true;
@@ -243,10 +269,11 @@ public class Main extends Activity {
                         if(!s.optString("name").contentEquals(title.getText()))title.setText(s.optString("name"));
                         if(count.getAlpha()!=1){count.setAlpha(1);count.setContentDescription(null);}
                         if(!changed && store.changes.length()>0 && !store.sending)store.flush();
-                        message(id.isEmpty()?"Waiting for compilation…":"");
+                        message(id.isEmpty()?"Waiting for compilation · tap for diagnostics":"");
                         if(next!=null){
                             boolean restore=paper.doc==null || !store.key.equals(k);
                             if(restore){paper.savePosition();paper.clear();}
+                            if(!restore)PdfTools.follow(paper,next);
                             rev=id;paper.install(next);
                             store.install(k,s.optString("name"),data,local);
                             desk.installed();paper.restoredProject(k,restore);
